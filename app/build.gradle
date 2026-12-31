@@ -61,6 +61,13 @@ android {
     kotlinOptions {
         jvmTarget = '17'
     }
+
+    // 安装包命名：sxsy-<versionName>.apk（如 sxsy-1.9.3.apk）
+    applicationVariants.all { variant ->
+        variant.outputs.all { output ->
+            outputFileName = "sxsy-${variant.versionName}.apk"
+        }
+    }
 }
 
 dependencies {
