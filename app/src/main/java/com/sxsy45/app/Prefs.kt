@@ -43,6 +43,8 @@ object Prefs {
     private const val KEY_READER_FONT_SIZE = "reader_font_size"
     private const val KEY_READER_POS_PREFIX = "reader_pos_"
     private const val KEY_READER_LINE_SPACING = "reader_line_spacing"
+    /** 阅读器翻页方式：scroll（上下滚动）/ slide（平移）/ cover（覆盖）/ none（无动画） */
+    private const val KEY_READER_PAGE_MODE = "reader_page_mode"
     /** 自动购买时单次售价上限（超过此价格的附件不买，留给用户手动确认） */
     private const val KEY_AUTO_PAY_MAX = "auto_pay_max_price"
     /** 可信论坛域名（发布页跳转命中过的真实论坛域名，论坛换域名后仍需认得） */
@@ -176,6 +178,11 @@ object Prefs {
     }
 
     fun clearSearchHistory(ctx: Context) = sp(ctx).edit().remove(KEY_SEARCH_HISTORY).apply()
+
+    /** 阅读器翻页方式（默认上下滚动） */
+    fun getReaderPageMode(ctx: Context): String =
+        sp(ctx).getString(KEY_READER_PAGE_MODE, "scroll") ?: "scroll"
+    fun setReaderPageMode(ctx: Context, v: String) = sp(ctx).edit().putString(KEY_READER_PAGE_MODE, v).apply()
 
     /** 「诊断日志」菜单是否显示（默认关闭，需在设置里开启） */
     fun isDebugMenuVisible(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_DEBUG_MENU, false)
