@@ -92,6 +92,16 @@
                 android:textSize="13sp" />
 
             <Button
+                android:id="@+id/btnMergeTxt"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:enabled="false"
+                android:minWidth="0dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:text="合并TXT" />
+
+            <Button
                 android:id="@+id/btnDeleteSelected"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"

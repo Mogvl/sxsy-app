@@ -49,6 +49,16 @@ object Prefs {
     private const val KEY_TRUSTED_HOSTS = "trusted_hosts"
     /** 发布页域名（跳转链路上的中间页，与论坛本体区分开） */
     private const val KEY_ENTRY_HOSTS = "entry_hosts"
+    /** 应用内 HTTP 代理（host:port，空 = 不使用） */
+    private const val KEY_PROXY = "http_proxy"
+    /** 无图模式（不加载网页图片） */
+    private const val KEY_NO_IMAGE = "no_image"
+    /** 深色模式（网页内容深色） */
+    private const val KEY_DARK_WEB = "dark_web"
+    /** 应用锁 PIN（salt:sha256，空 = 未开启） */
+    private const val KEY_APP_LOCK_PIN = "app_lock_pin"
+    /** 搜索历史（JSON 数组） */
+    private const val KEY_SEARCH_HISTORY = "search_history"
 
     private fun sp(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences(NAME, Context.MODE_PRIVATE)
@@ -116,6 +126,56 @@ object Prefs {
      */
     fun getCustomJs(ctx: Context): String = sp(ctx).getString(KEY_CUSTOM_JS, "") ?: ""
     fun setCustomJs(ctx: Context, v: String) = sp(ctx).edit().putString(KEY_CUSTOM_JS, v).apply()
+
+    // —— 应用内 HTTP 代理 ——
+    fun getProxy(ctx: Context): String = sp(ctx).getString(KEY_PROXY, "") ?: ""
+    fun setProxy(ctx: Context, v: String) = sp(ctx).edit().putString(KEY_PROXY, v.trim()).apply()
+
+    data class ProxyCfg(val host: String, val port: Int)
+
+    /** 解析「host:port」（允许带 http:// 前缀），解析失败返回 null */
+    fun getProxyCfg(ctx: Context): ProxyCfg? {
+        var s = getProxy(ctx).trim()
+        if (s.isEmpty()) return null
+        if (s.startsWith("http://", ignoreCase = true)) s = s.substring(7)
+        s = s.trimEnd('/')
+        val idx = s.lastIndexOf(':')
+        if (idx <= 0 || idx >= s.length - 1) return null
+        val host = s.substring(0, idx).trim()
+        val port = s.substring(idx + 1).trim().toIntOrNull() ?: return null
+        if (host.isBlank() || port !in 1..65535) return null
+        return ProxyCfg(host, port)
+    }
+
+    // —— 无图模式 / 深色模式 ——
+    fun isNoImage(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_NO_IMAGE, false)
+    fun setNoImage(ctx: Context, b: Boolean) = sp(ctx).edit().putBoolean(KEY_NO_IMAGE, b).apply()
+
+    fun isDarkWeb(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_DARK_WEB, false)
+    fun setDarkWeb(ctx: Context, b: Boolean) = sp(ctx).edit().putBoolean(KEY_DARK_WEB, b).apply()
+
+    // —— 应用锁 PIN ——
+    fun getAppLockPin(ctx: Context): String = sp(ctx).getString(KEY_APP_LOCK_PIN, "") ?: ""
+    fun setAppLockPin(ctx: Context, v: String) = sp(ctx).edit().putString(KEY_APP_LOCK_PIN, v).apply()
+
+    // —— 搜索历史 ——
+    fun getSearchHistory(ctx: Context): List<String> = try {
+        val raw = sp(ctx).getString(KEY_SEARCH_HISTORY, "[]") ?: "[]"
+        val arr = org.json.JSONArray(raw)
+        (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+    } catch (e: Exception) { emptyList() }
+
+    fun addSearchHistory(ctx: Context, q: String) {
+        val t = q.trim()
+        if (t.isEmpty()) return
+        val list = getSearchHistory(ctx).toMutableList()
+        list.remove(t)
+        list.add(0, t)
+        while (list.size > 20) list.removeAt(list.size - 1)
+        sp(ctx).edit().putString(KEY_SEARCH_HISTORY, org.json.JSONArray(list).toString()).apply()
+    }
+
+    fun clearSearchHistory(ctx: Context) = sp(ctx).edit().remove(KEY_SEARCH_HISTORY).apply()
 
     /** 「诊断日志」菜单是否显示（默认关闭，需在设置里开启） */
     fun isDebugMenuVisible(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_DEBUG_MENU, false)

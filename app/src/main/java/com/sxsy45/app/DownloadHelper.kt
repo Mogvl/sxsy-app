@@ -70,6 +70,7 @@ object DownloadHelper {
                 }
                 if (onResult != null) mainHandler.post { onResult(true) }
             } catch (e: Exception) {
+                DownloadNotifier.cancel(appCtx)
                 mainHandler.post {
                     Toast.makeText(appCtx, "下载失败：${e.message}", Toast.LENGTH_LONG).show()
                 }
@@ -563,7 +564,7 @@ object DownloadHelper {
     fun probe(ctx: Context, userAgent: String, url: String, referer: String?): Probe {
         var currentUrl = url
         val currentReferer = referer ?: url
-        var conn = openConn(userAgent, currentUrl, currentReferer)
+        var conn = openConn(userAgent, currentUrl, currentReferer, Prefs.getProxyCfg(ctx))
         var hops = 0
         while (hops++ < 5) {
             conn.connect()
@@ -575,7 +576,7 @@ object DownloadHelper {
                 conn.disconnect()
                 if (loc.isNullOrBlank()) throw IOException("重定向地址缺失（HTTP $code）")
                 currentUrl = resolveUrl(currentUrl, loc)
-                conn = openConn(userAgent, currentUrl, currentReferer)
+                conn = openConn(userAgent, currentUrl, currentReferer, Prefs.getProxyCfg(ctx))
                 continue
             }
             if (code !in 200..299) {
@@ -667,6 +668,7 @@ object DownloadHelper {
      * 成功返回附件下载地址（forum.php?mod=attachment&aid=...）。
      */
     fun buyAttachment(
+        ctx: Context,
         userAgent: String,
         attachPayUrl: String,
         referer: String?,
@@ -674,7 +676,7 @@ object DownloadHelper {
     ): BuyResult {
         // 1. GET 购买确认页
         val confirm = try {
-            val conn = openConn(userAgent, attachPayUrl, referer)
+            val conn = openConn(userAgent, attachPayUrl, referer, Prefs.getProxyCfg(ctx))
             conn.connect()
             val code = conn.responseCode
             applySetCookies(conn, attachPayUrl)
@@ -711,7 +713,7 @@ object DownloadHelper {
         return try {
             val postUrl = attachPayUrl.substringBefore("&aid=") // action 为 forum.php?mod=misc&action=attachpay&tid=xxx
             val params = "formhash=${info.formhash}&referer=${android.net.Uri.encode(referer ?: attachPayUrl)}&aid=${info.aid}&buyall=yes&paysubmit=true"
-            val conn = openConn(userAgent, postUrl, referer)
+            val conn = openConn(userAgent, postUrl, referer, Prefs.getProxyCfg(ctx))
             conn.requestMethod = "POST"
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
@@ -762,9 +764,18 @@ object DownloadHelper {
         } catch (e: Exception) { /* 忽略 */ }
     }
 
-    /** 建立带浏览器头的连接（调用方负责 connect/disconnect） */
-    private fun openConn(userAgent: String, url: String, referer: String?): HttpURLConnection {
-        return (URL(url).openConnection() as HttpURLConnection).apply {
+    /** 建立带浏览器头的连接（调用方负责 connect/disconnect）；配置了应用内代理时走代理 */
+    private fun openConn(
+        userAgent: String, url: String, referer: String?,
+        proxy: Prefs.ProxyCfg? = null
+    ): HttpURLConnection {
+        val u = URL(url)
+        val raw = if (proxy != null) {
+            u.openConnection(java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress(proxy.host, proxy.port)))
+        } else {
+            u.openConnection()
+        }
+        return (raw as HttpURLConnection).apply {
             setRequestProperty("User-Agent", userAgent)
             CookieManager.getInstance().getCookie(url)?.let { setRequestProperty("Cookie", it) }
             setRequestProperty("Referer", referer ?: url)
@@ -878,7 +889,7 @@ object DownloadHelper {
         var totalHops = 0
 
         while (totalHops++ < 10) {
-            val conn = openConn(userAgent, currentUrl, currentReferer)
+            val conn = openConn(userAgent, currentUrl, currentReferer, Prefs.getProxyCfg(ctx))
             conn.connect()
             val code = conn.responseCode
             applySetCookies(conn, currentUrl)
@@ -951,12 +962,22 @@ object DownloadHelper {
             // 即使响应头把 name 换成了别的（含 (1) 后缀等），也不能因此丢掉「原样保留」语义
             // —— 用户要的就是帖子里的那个文件名。
             val keepAsIs = isUsableNameHint(nameHint)
+            val totalLen = conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull() ?: -1L
+            DownloadNotifier.progress(ctx, name, 0L, totalLen)
             val finalName = try {
-                conn.inputStream.use { input -> copyLimitedToFile(input, temp, MAX_DOWNLOAD_BYTES) }
+                conn.inputStream.use { input ->
+                    copyLimitedToFile(input, temp, MAX_DOWNLOAD_BYTES) { bytes ->
+                        DownloadNotifier.progress(ctx, name, bytes, totalLen)
+                    }
+                }
                 saveFromFile(ctx, temp, name, keepAsIs)
+            } catch (e: Exception) {
+                DownloadNotifier.cancel(ctx)
+                throw e
             } finally {
                 temp.delete()
             }
+            DownloadNotifier.done(ctx, finalName)
             DebugLog.log("DL", "最终保存文件名: $finalName")
             conn.disconnect()
             return finalName
@@ -1196,10 +1217,12 @@ object DownloadHelper {
         input: InputStream,
         target: File,
         limit: Long,
-        failOnLimit: Boolean = true
+        failOnLimit: Boolean = true,
+        onProgress: ((Long) -> Unit)? = null
     ): Long {
         val buffer = ByteArray(DOWNLOAD_BUFFER_SIZE)
         var total = 0L
+        var lastReport = 0L
         FileOutputStream(target).use { output ->
             while (true) {
                 val count = input.read(buffer)
@@ -1211,6 +1234,10 @@ object DownloadHelper {
                     break
                 }
                 output.write(buffer, 0, count)
+                if (onProgress != null && total - lastReport >= 128 * 1024) {
+                    lastReport = total
+                    try { onProgress(total) } catch (e: Exception) { /* 忽略 */ }
+                }
             }
             output.flush()
         }

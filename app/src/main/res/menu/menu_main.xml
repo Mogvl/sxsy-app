@@ -2,6 +2,10 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
+        android:id="@+id/action_search"
+        android:title="搜索"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_stop"
         android:title="停止"
         app:showAsAction="never" />
@@ -16,6 +20,18 @@
     <item
         android:id="@+id/action_latest"
         android:title="获取最新地址"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_favorite"
+        android:title="收藏本帖"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_favorites"
+        android:title="收藏夹"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_download_all"
+        android:title="下载本帖全部附件"
         app:showAsAction="never" />
     <item
         android:id="@+id/action_downloads"

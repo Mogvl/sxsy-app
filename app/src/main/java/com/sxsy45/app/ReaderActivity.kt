@@ -127,6 +127,11 @@ class ReaderActivity : AppCompatActivity() {
     private lateinit var btnFontPlus: Button
     private lateinit var btnLineSpacing: Button
     private lateinit var btnCatalog: Button
+    private lateinit var btnTts: Button
+    private var tts: android.speech.tts.TextToSpeech? = null
+    private var ttsReady = false
+    private var ttsPendingText: String? = null
+    private var ttsSpeaking = false
     private lateinit var btnPrevChapter: Button
     private lateinit var btnNextChapter: Button
 
@@ -174,6 +179,7 @@ class ReaderActivity : AppCompatActivity() {
         btnFontPlus = findViewById(R.id.btnFontPlus)
         btnLineSpacing = findViewById(R.id.btnLineSpacing)
         btnCatalog = findViewById(R.id.btnCatalog)
+        btnTts = findViewById(R.id.btnTts)
         btnPrevChapter = findViewById(R.id.btnPrevChapter)
         btnNextChapter = findViewById(R.id.btnNextChapter)
 
@@ -189,6 +195,7 @@ class ReaderActivity : AppCompatActivity() {
         btnFontPlus.setOnClickListener { adjustTextSize(TEXT_SIZE_STEP) }
         btnLineSpacing.setOnClickListener { showLineSpacingDialog() }
         btnCatalog.setOnClickListener { showCatalogDialog() }
+        btnTts.setOnClickListener { toggleTts() }
         btnPrevChapter.setOnClickListener { gotoPrevChapter() }
         btnNextChapter.setOnClickListener { gotoNextChapter() }
 
@@ -1176,8 +1183,97 @@ class ReaderActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        stopTtsIfActive()
         savePosition()
         saveReaderSettings()
+    }
+
+    // ---------------------------------------------------------------- TTS 朗读
+
+    private fun toggleTts() {
+        if (ttsSpeaking) {
+            stopTtsIfActive()
+            return
+        }
+        val text = tvContent.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) {
+            Toast.makeText(this, "没有可朗读的内容", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val t = tts
+        if (t != null && ttsReady) {
+            speakText(t, text)
+            return
+        }
+        ttsPendingText = text
+        tts = android.speech.tts.TextToSpeech(this) { status ->
+            runOnUiThread {
+                if (isFinishing || destroyed) return@runOnUiThread
+                if (status == android.speech.tts.TextToSpeech.SUCCESS) {
+                    ttsReady = true
+                    try {
+                        tts?.language = java.util.Locale.CHINA
+                        tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) { ttsSpeaking = true }
+                            override fun onDone(utteranceId: String?) {
+                                // 只有最后一段读完才把按钮复位（utteranceId 格式 sxsy_序号_总数）
+                                val parts = utteranceId?.split("_")
+                                val isLast = parts != null && parts.size == 3 &&
+                                    parts[1].toIntOrNull() == (parts[2].toIntOrNull() ?: 0) - 1
+                                if (isLast) runOnUiThread {
+                                    ttsSpeaking = false
+                                    if (!isFinishing && !destroyed) btnTts.text = "朗读"
+                                }
+                            }
+                            @Deprecated("Deprecated in Java")
+                            override fun onError(utteranceId: String?) {
+                                runOnUiThread {
+                                    ttsSpeaking = false
+                                    if (!isFinishing && !destroyed) btnTts.text = "朗读"
+                                }
+                            }
+                        })
+                    } catch (_: Exception) {}
+                    val pending = ttsPendingText
+                    ttsPendingText = null
+                    val engine = tts
+                    if (pending != null && engine != null) speakText(engine, pending)
+                } else {
+                    Toast.makeText(this, "TTS 初始化失败（设备可能未安装语音引擎）", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun speakText(t: android.speech.tts.TextToSpeech, text: String) {
+        try {
+            t.stop()
+            val chunks = ArrayList<String>()
+            var i = 0
+            while (i < text.length) {
+                val end = minOf(i + 3000, text.length)
+                chunks.add(text.substring(i, end))
+                i = end
+            }
+            val total = chunks.size
+            ttsSpeaking = true
+            btnTts.text = "停止朗读"
+            for ((k, chunk) in chunks.withIndex()) {
+                t.speak(chunk, android.speech.tts.TextToSpeech.QUEUE_ADD, null, "sxsy_${k}_${total}")
+            }
+        } catch (e: Exception) {
+            ttsSpeaking = false
+            btnTts.text = "朗读"
+            Toast.makeText(this, "朗读失败：${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun stopTtsIfActive() {
+        if (!ttsSpeaking && ttsPendingText == null) return
+        ttsSpeaking = false
+        ttsPendingText = null
+        try { tts?.stop() } catch (_: Exception) {}
+        if (!isFinishing && !destroyed) btnTts.text = "朗读"
     }
 
     private fun savePosition() {
@@ -1196,6 +1292,10 @@ class ReaderActivity : AppCompatActivity() {
     override fun onDestroy() {
         destroyed = true
         loadThread?.interrupt()
+        try { tts?.stop() } catch (_: Exception) {}
+        try { tts?.shutdown() } catch (_: Exception) {}
+        tts = null
+        ttsReady = false
         try {
             readerSource?.file?.delete()
         } catch (_: Throwable) {

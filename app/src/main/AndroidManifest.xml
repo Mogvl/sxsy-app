@@ -7,9 +7,19 @@
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
+    <!-- Android 13+ 下载进度通知 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Android 11+ 需要声明才能发现系统 TTS 引擎（阅读器朗读） -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
-        android:allowBackup="true"
+        android:name=".SxsyApp"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:usesCleartextTraffic="true"
@@ -40,6 +50,21 @@
             android:name=".HistoryActivity"
             android:exported="false"
             android:label="历史记录" />
+
+        <activity
+            android:name=".FavoritesActivity"
+            android:exported="false"
+            android:label="收藏夹" />
+
+        <activity
+            android:name=".ImageViewerActivity"
+            android:exported="false"
+            android:label="查看图片" />
+
+        <activity
+            android:name=".LockActivity"
+            android:exported="false"
+            android:label="解锁" />
 
         <activity
             android:name=".ReaderActivity"

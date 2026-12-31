@@ -2,4 +2,6 @@
 <paths>
     <!-- Android 9 及以下通过 FileProvider 分享公共 Download 目录中的文件 -->
     <external-path name="public_download" path="Download" />
+    <!-- 导出诊断日志时分享 cache 中的文本文件 -->
+    <cache-path name="cache" path="." />
 </paths>

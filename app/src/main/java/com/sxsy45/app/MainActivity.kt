@@ -73,6 +73,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val REQ_STORAGE = 100
+        private const val REQ_NOTIFICATION = 101
         /** 从「历史记录」页 / 帖子独立界面打开指定网址时，Intent 携带的 URL 键 */
         const val EXTRA_OPEN_URL = "open_url"
         /**
@@ -202,7 +203,7 @@ class MainActivity : AppCompatActivity() {
     private var lastAutoJumpTs = 0L
     private val autoJumpPoll = Runnable { probeLanding(webView.url) }
     /** 入口页候选（第一个是固定入口，后面是它 301 指向的发布页本体；任一可用即可） */
-    private val ENTRY_URLS = listOf(Prefs.ENTRY_URL, "https://sxsy.pw")
+    private val ENTRY_URLS = listOf(Prefs.ENTRY_URL, "https://sxsy.pw", "https://sxsy.org")
     /** 当前试到第几个入口页 */
     private var entryTryIdx = 0
     /** 论坛域名失效时是否已经回落过一次发布页（防止反复重试） */
@@ -288,6 +289,9 @@ class MainActivity : AppCompatActivity() {
         // 必须在所有提前 return 之前调用：否则从帖子界面返回版面列表时，
         // 因 returningFromThreadScreen 提前 return，本 WebView 会一直停留在暂停态而卡死。
         try { webView.onResume() } catch (_: Exception) {}
+        // 设置里可能改了无图/深色/代理：每次回到前台都同步一下
+        applyDisplayPrefs()
+        applyWebProxy()
         // 从设置页返回后：网址 / 电脑版开关可能已改变，按需重新加载
         val url = Prefs.getUrl(this)
         val desktop = Prefs.isDesktopMode(this)
@@ -383,6 +387,8 @@ class MainActivity : AppCompatActivity() {
                 injectAttachmentClickHook()
                 injectForumCleanup()
                 injectAttachPayHook()
+                injectImageHook()
+                if (isThreadUrl(url)) injectThreadPos()
                 tryAutoPay()
                 injectCustomJs()   // 用户自定义脚本最后注入（在内置脚本之后）
                 updateTitle()
@@ -1339,6 +1345,26 @@ class MainActivity : AppCompatActivity() {
     setTimeout(stop,8000);
   }
 
+  // 「下载本帖全部附件」用：返回当前页所有附件的 JSON 列表（aid / 名字 / 链接 / 是否已可下载）
+  window.__sxsyCollectAttachments = function(){
+    try{
+      var out=[], seen={};
+      var links=document.querySelectorAll('a[href*="mod=attachment"],a[href*="attachment.php"],a[href*="action=attachpay"],a[href*="/data/attachment/"]');
+      for(var i=0;i<links.length;i++){
+        var a=links[i], href=a.getAttribute('href')||'';
+        if(!isFileLink(href)) continue;
+        var id=auditOf(href);
+        var key=id||(a.href||href);
+        if(seen[key]) continue;
+        seen[key]=1;
+        var nm=nameOf(a);
+        var abs=a.href||href;
+        out.push({aid:id, name:nm, href:abs, paid:(/mod=attachment/i.test(href)||/attachment\.php/i.test(href))});
+      }
+      return JSON.stringify(out);
+    }catch(e){ return '[]'; }
+  };
+
   if(document.readyState==='complete') start();
   else window.addEventListener('load', start);
 })();
@@ -1408,6 +1434,296 @@ class MainActivity : AppCompatActivity() {
 })();
 """.trimIndent()
         webView.evaluateJavascript(js, null)
+    }
+
+    /** 图片增强：点开帖子里的图片看大图；长按保存图片（调用 JS 桥 viewImage / saveImage） */
+    private fun injectImageHook() {
+        val js = """
+(function(){
+  if(window.__sxsyImgHook) return; window.__sxsyImgHook=1;
+  function isPostImg(img){
+    try{
+      if(!img || img.tagName!=='IMG' || !img.src) return false;
+      if(!/^https?:/i.test(img.src)) return false;
+      if(/static\/image|avatar|smiley|smilies|plugin|static\/js/i.test(img.src)) return false;
+      if(img.closest && img.closest('.authi, .avatar, .pi, .tips, .header, .footer')) return false;
+      var w = img.naturalWidth || img.width || 0;
+      if(w > 0 && w < 40) return false;
+      return !!(img.closest && img.closest('.message, .postmessage, .plc, .threadlist, .pcb, .t_f, .mimg, #threadlist'));
+    }catch(e){ return false; }
+  }
+  var suppressClickUntil=0, pressTimer=null, pressed=null;
+  document.addEventListener('click', function(e){
+    var t=e.target;
+    if(!t || t.tagName!=='IMG' || !isPostImg(t)) return;
+    if(Date.now() < suppressClickUntil){ e.preventDefault(); e.stopPropagation(); return; }
+    if(window.DiscuzApp && window.DiscuzApp.viewImage){
+      e.preventDefault(); e.stopPropagation();
+      try{ window.DiscuzApp.viewImage(t.src); }catch(_){}
+    }
+  }, true);
+  document.addEventListener('touchstart', function(e){
+    var t=e.target;
+    if(!t || t.tagName!=='IMG' || !isPostImg(t)) return;
+    pressed=t;
+    pressTimer=setTimeout(function(){
+      pressTimer=null;
+      suppressClickUntil=Date.now()+800;
+      try{ if(pressed && window.DiscuzApp && window.DiscuzApp.saveImage) window.DiscuzApp.saveImage(pressed.src); }catch(_){}
+    }, 650);
+  }, {passive:true});
+  function cancelPress(){ if(pressTimer){ clearTimeout(pressTimer); pressTimer=null; } }
+  document.addEventListener('touchend', cancelPress, {passive:true});
+  document.addEventListener('touchmove', cancelPress, {passive:true});
+  document.addEventListener('touchcancel', cancelPress, {passive:true});
+})();
+""".trimIndent()
+        webView.evaluateJavascript(js, null)
+    }
+
+    /** 帖子页阅读位置记忆：用站点域名的 localStorage 存滚动比例，再次打开自动滚回上次位置 */
+    private fun injectThreadPos() {
+        val js = """
+(function(){
+  if(window.__sxsyPosInit) return; window.__sxsyPosInit=1;
+  try{
+    var key='__sxsy_pos_'+location.pathname+location.search;
+    var saved=parseFloat(localStorage.getItem(key)||'');
+    if(!isNaN(saved) && saved>0.01 && saved<0.99){
+      setTimeout(function(){
+        try{
+          var h=document.documentElement.scrollHeight-window.innerHeight;
+          if(h>100) window.scrollTo(0, Math.round(h*saved));
+        }catch(e){}
+      }, 350);
+    }
+    var st=null;
+    window.addEventListener('scroll', function(){
+      if(st) return;
+      st=setTimeout(function(){
+        st=null;
+        try{
+          var h=document.documentElement.scrollHeight-window.innerHeight;
+          if(h>200) localStorage.setItem(key, ((window.scrollY||window.pageYOffset||0)/h).toFixed(4));
+        }catch(e){}
+      }, 450);
+    }, {passive:true});
+  }catch(e){}
+})();
+""".trimIndent()
+        webView.evaluateJavascript(js, null)
+    }
+
+    /** 无图模式 / 深色网页（设置页开关） */
+    private fun applyDisplayPrefs() {
+        try {
+            webView.settings.blockNetworkImage = Prefs.isNoImage(this)
+            val dark = Prefs.isDarkWeb(this)
+            if (Build.VERSION.SDK_INT >= 33) {
+                webView.settings.setAlgorithmicDarkeningAllowed(dark)
+            } else if (Build.VERSION.SDK_INT >= 29) {
+                @Suppress("DEPRECATION")
+                webView.settings.forceDark =
+                    if (dark) android.webkit.WebSettings.FORCE_DARK_ON else android.webkit.WebSettings.FORCE_DARK_OFF
+            }
+        } catch (e: Exception) { /* 忽略 */ }
+    }
+
+    // 上次已应用到 WebView 的代理值，避免每次 onResume 重复下发
+    private var lastProxyApplied: String? = null
+
+    /** 应用内 HTTP 代理：原生请求在 DownloadHelper 里生效，这里负责 WebView 流量（ProxyController） */
+    private fun applyWebProxy() {
+        val cfg = Prefs.getProxyCfg(this)
+        val key = if (cfg == null) "" else "${cfg.host}:${cfg.port}"
+        if (key == lastProxyApplied) return
+        lastProxyApplied = key
+        try {
+            if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.PROXY_OVERRIDE)) {
+                DebugLog.log("PROXY", "当前 WebView 不支持 ProxyController，仅原生下载/请求走代理")
+                return
+            }
+            val pc = androidx.webkit.ProxyController.getInstance()
+            val exec = java.util.concurrent.Executor { it.run() }
+            if (cfg == null) {
+                pc.clearProxyOverride(exec) { DebugLog.log("PROXY", "已清除 WebView 代理") }
+            } else {
+                val conf = androidx.webkit.ProxyConfig.Builder()
+                    .addProxyRule("${cfg.host}:${cfg.port}")
+                    .build()
+                pc.setProxyOverride(conf, exec) {
+                    DebugLog.log("PROXY", "WebView 代理已应用: ${cfg.host}:${cfg.port}")
+                }
+            }
+        } catch (e: Exception) {
+            DebugLog.log("PROXY", "WebView 代理设置失败: ${e.message}")
+        }
+    }
+
+    // ---------------- 收藏 / 搜索 / 批量下载 ----------------
+
+    private fun toggleFavorite() {
+        val url = webView.url
+        if (!isThreadUrl(url)) {
+            Toast.makeText(this, "当前不在帖子页", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val tid = threadIdOf(url) ?: ""
+        if (tid.isEmpty()) {
+            Toast.makeText(this, "无法识别帖子 ID", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val exist = FavoritesStore.find(this, tid)
+        if (exist != null) {
+            FavoritesStore.remove(this, tid)
+            Toast.makeText(this, "已取消收藏", Toast.LENGTH_SHORT).show()
+        } else {
+            val title = (webView.title ?: "").substringBefore(" - ").trim().ifBlank { "帖子 $tid" }
+            val pageUrl = url ?: ""
+            FavoritesStore.add(this, FavoritesStore.Item(tid, title, pageUrl, System.currentTimeMillis(), -1, -1, 0))
+            Toast.makeText(this, "已收藏：$title", Toast.LENGTH_SHORT).show()
+            // 后台拉一次回复数作为追更基线（首次检查把当前回复数当已读）
+            Thread {
+                val r = FavoritesStore.fetchReplies(this, pageUrl)
+                if (r != null) runOnUiThread { FavoritesStore.updateCheck(this, tid, r, System.currentTimeMillis()) }
+            }.start()
+        }
+        invalidateOptionsMenu()
+    }
+
+    private fun showSearchDialog() {
+        val ll = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(56, 24, 56, 8)
+        }
+        val et = android.widget.EditText(this).apply {
+            hint = "输入关键词搜索帖子"
+            setSingleLine()
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+        }
+        ll.addView(et)
+        val history = Prefs.getSearchHistory(this)
+        if (history.isNotEmpty()) {
+            ll.addView(android.widget.TextView(this).apply {
+                text = "搜索历史（点按填入）"
+                textSize = 12f
+                setTextColor(0xFF64748B.toInt())
+                setPadding(0, 24, 0, 4)
+            })
+            history.take(8).forEach { kw ->
+                ll.addView(android.widget.TextView(this).apply {
+                    text = kw
+                    textSize = 15f
+                    setTextColor(0xFF1E293B.toInt())
+                    setPadding(8, 20, 8, 20)
+                    setOnClickListener { et.setText(kw); et.setSelection(kw.length) }
+                })
+            }
+        }
+        val dlg = AlertDialog.Builder(this)
+            .setTitle("搜索")
+            .setView(android.widget.ScrollView(this).apply { addView(ll) })
+            .setPositiveButton("搜索", null)
+            .setNeutralButton("清空历史") { _, _ ->
+                Prefs.clearSearchHistory(this)
+                Toast.makeText(this, "已清空搜索历史", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val q = et.text.toString().trim()
+                if (q.isEmpty()) return@setOnClickListener
+                dlg.dismiss()
+                performSearch(q)
+            }
+        }
+        dlg.show()
+    }
+
+    private fun performSearch(q: String) {
+        Prefs.addSearchHistory(this, q)
+        val cur = webView.url
+        var base = ""
+        try {
+            val u = Uri.parse(cur ?: "")
+            if (!u.scheme.isNullOrBlank() && !u.host.isNullOrBlank()) base = "${u.scheme}://${u.host}"
+        } catch (e: Exception) { /* 忽略 */ }
+        if (base.isEmpty()) base = Prefs.getHomeUrl(this).trimEnd('/')
+        val url = "$base/search.php?mod=forum&searchsubmit=yes&srchtxt=${Uri.encode(q)}"
+        loadUrl(url)
+    }
+
+    // —— 下载本帖全部附件 ——
+    private var batchActive = false
+    private var batchInFlight = false
+    private var batchSeq = 0
+    private val batchDone = HashSet<String>()
+    private var batchTid: String = ""
+
+    private fun startBatchDownload() {
+        val url = webView.url
+        if (!isThreadUrl(url)) {
+            Toast.makeText(this, "请先在帖子页使用", Toast.LENGTH_SHORT).show()
+            return
+        }
+        batchTid = threadIdOf(url) ?: ""
+        batchDone.clear()
+        batchInFlight = false
+        batchActive = true
+        Toast.makeText(this, "开始下载本帖全部附件…", Toast.LENGTH_SHORT).show()
+        batchNext()
+    }
+
+    private fun batchNext() {
+        if (!batchActive || batchInFlight) return
+        val cur = webView.url
+        if (!isThreadUrl(cur)) { batchActive = false; batchInFlight = false; return }
+        if (batchTid.isNotEmpty() && (threadIdOf(cur) ?: "") != batchTid) {
+            batchActive = false; batchInFlight = false; return
+        }
+        webView.evaluateJavascript(
+            "(function(){try{return window.__sxsyCollectAttachments?window.__sxsyCollectAttachments():'[]'}catch(e){return '[]'}})()"
+        ) { res ->
+            if (!batchActive || batchInFlight) return@evaluateJavascript
+            val clean = decodeJsResult(res)
+            val arr = try { org.json.JSONArray(clean) } catch (e: Exception) { org.json.JSONArray() }
+            var nextObj: org.json.JSONObject? = null
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val k = o.optString("aid").ifBlank { o.optString("href") }
+                if (k.isBlank() || batchDone.contains(k)) continue
+                nextObj = o
+                break
+            }
+            if (nextObj == null) {
+                batchActive = false
+                Toast.makeText(this, "本帖附件已全部处理", Toast.LENGTH_SHORT).show()
+                return@evaluateJavascript
+            }
+            val aid = nextObj.optString("aid")
+            val name = nextObj.optString("name")
+            val href = nextObj.optString("href")
+            val paid = nextObj.optBoolean("paid")
+            val key = aid.ifBlank { href }
+            batchDone.add(key)
+            batchInFlight = true
+            val seq = ++batchSeq
+            // 安全兜底：15 秒内没有推进（如自动下载没找到链接）就跳到下一个
+            webView.postDelayed({
+                if (batchActive && batchInFlight && batchSeq == seq) {
+                    batchInFlight = false
+                    batchNext()
+                }
+            }, 15000)
+            if (paid) {
+                directNameHint = name.takeIf { it.isNotBlank() }
+                directAid = aid.takeIf { it.isNotBlank() }
+                onDownloadStart(href, null, null)
+            } else {
+                handleAttachPay(href)
+            }
+        }
     }
 
     /**
@@ -2131,6 +2447,32 @@ class MainActivity : AppCompatActivity() {
                 ).show()
             }
         }
+
+        /** 点击帖子图片：打开全屏大图查看器 */
+        @JavascriptInterface
+        fun viewImage(url: String?) {
+            if (url.isNullOrBlank() || !isTrustedJsUrl(url)) return
+            runOnUiThread {
+                try {
+                    startActivity(
+                        Intent(this@MainActivity, ImageViewerActivity::class.java)
+                            .putExtra(ImageViewerActivity.EXTRA_URL, url)
+                    )
+                } catch (_: Exception) {}
+            }
+        }
+
+        /** 长按帖子图片：保存到下载目录 */
+        @JavascriptInterface
+        fun saveImage(url: String?) {
+            if (url.isNullOrBlank() || !isTrustedJsUrl(url)) return
+            runOnUiThread {
+                Toast.makeText(this@MainActivity, "开始保存图片…", Toast.LENGTH_SHORT).show()
+                directNameHint = "img_" + System.currentTimeMillis() + ".jpg"
+                directAid = null
+                onDownloadStart(url, null, null)
+            }
+        }
     }
 
     // 浏览器通道状态
@@ -2278,7 +2620,7 @@ class MainActivity : AppCompatActivity() {
         DebugLog.log("BUY", "接管付费附件: $cleanUrl | maxPrice=$maxPrice | referer=$referer")
         Thread {
             val result = DownloadHelper.buyAttachment(
-                cachedUserAgent, cleanUrl, referer, maxPrice
+                this@MainActivity, cachedUserAgent, cleanUrl, referer, maxPrice
             )
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
@@ -2299,6 +2641,12 @@ class MainActivity : AppCompatActivity() {
                     }
                 } else {
                     Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                    // 批量下载：这一篇没买成也继续处理下一个
+                    if (batchActive) {
+                        batchInFlight = false
+                        batchSeq++
+                        webView.postDelayed({ batchNext() }, 800)
+                    }
                 }
             }
         }.start()
@@ -2502,6 +2850,12 @@ class MainActivity : AppCompatActivity() {
         )
         val nameDisplay = if (fileName.startsWith("download_")) "自动识别文件名" else fileName
         Toast.makeText(this, "开始下载：$nameDisplay", Toast.LENGTH_SHORT).show()
+        // Android 13+ 通知权限：用于下载进度通知（未授权不影响下载本身）
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, "android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED
+        ) {
+            try { requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), REQ_NOTIFICATION) } catch (_: Exception) {}
+        }
         DownloadHelper.start(
             this, webView.settings.userAgentString, httpUrl,
             contentDisposition, webView.url, hint,
@@ -2509,6 +2863,12 @@ class MainActivity : AppCompatActivity() {
             // 下载失败要释放占位，否则用户在 60 秒窗口内重试会被当成「重复下载」直接跳过
             onResult = { ok -> if (!ok) handledUrls.remove(httpUrl) }
         )
+        // 批量下载：本篇开始下载后，接着处理下一个附件
+        if (batchActive) {
+            batchInFlight = false
+            batchSeq++
+            webView.postDelayed({ batchNext() }, 1500)
+        }
     }
 
     /** UA 由设置页开关决定，默认手机版 */
@@ -2719,6 +3079,17 @@ class MainActivity : AppCompatActivity() {
     override fun onPrepareOptionsMenu(menu: Menu?): Boolean {
         // 诊断日志菜单只在设置里开了「显示诊断菜单」时才露出（默认隐藏，零开销）
         menu?.findItem(R.id.action_debug)?.isVisible = DebugLog.isEnabled()
+        // 收藏菜单：只在帖子页显示，标题随当前收藏状态切换
+        val favItem = menu?.findItem(R.id.action_favorite)
+        val cur = webView.url
+        if (isThreadUrl(cur)) {
+            val tid = threadIdOf(cur) ?: ""
+            val fav = tid.isNotEmpty() && FavoritesStore.find(this, tid) != null
+            favItem?.isVisible = true
+            favItem?.setTitle(if (fav) "取消收藏本帖" else "收藏本帖")
+        } else {
+            favItem?.isVisible = false
+        }
         return super.onPrepareOptionsMenu(menu)
     }
 
@@ -2727,6 +3098,10 @@ class MainActivity : AppCompatActivity() {
             // 帖子独立界面标题栏的返回箭头 = 系统返回键
             android.R.id.home -> { onBackPressed(); true }
             R.id.action_stop -> { webView.stopLoading(); true }
+            R.id.action_search -> { showSearchDialog(); true }
+            R.id.action_favorite -> { toggleFavorite(); true }
+            R.id.action_favorites -> { startActivity(Intent(this, FavoritesActivity::class.java)); true }
+            R.id.action_download_all -> { startBatchDownload(); true }
             R.id.action_refresh -> {
                 webView.clearCache(true)
                 webView.reload()

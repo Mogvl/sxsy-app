@@ -60,6 +60,7 @@ class DownloadsActivity : AppCompatActivity() {
     private lateinit var chkDeleteLocal: CheckBox
     private lateinit var selectedCount: TextView
     private lateinit var deleteSelected: Button
+    private lateinit var mergeTxt: Button
     private lateinit var restoreRecords: Button
     private var selectionMode = false
     private val selected = mutableSetOf<String>()
@@ -79,6 +80,7 @@ class DownloadsActivity : AppCompatActivity() {
         chkDeleteLocal = findViewById(R.id.chkDeleteLocal)
         selectedCount = findViewById(R.id.selectedCount)
         deleteSelected = findViewById(R.id.btnDeleteSelected)
+        mergeTxt = findViewById(R.id.btnMergeTxt)
         restoreRecords = findViewById(R.id.btnRestoreRecords)
 
         // 打开本地下载目录
@@ -109,6 +111,7 @@ class DownloadsActivity : AppCompatActivity() {
         deleteSelected.setOnClickListener {
             if (chkDeleteLocal.isChecked) confirmDeleteLocal() else confirmRemoveRecords()
         }
+        mergeTxt.setOnClickListener { confirmMergeTxt() }
         listView.setOnItemClickListener { _, _, position, _ ->
             val item = filteredItems[position]
             if (selectionMode) {
@@ -218,6 +221,7 @@ class DownloadsActivity : AppCompatActivity() {
         selectedCount.text = "已选 ${selected.size} 项"
         deleteSelected.isEnabled = selected.isNotEmpty()
         deleteSelected.text = if (chkDeleteLocal.isChecked) "删除文件" else "移除记录"
+        mergeTxt.isEnabled = selected.size >= 2
         val adapter = object : ArrayAdapter<Item>(this, 0, filteredItems) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val row = convertView ?: layoutInflater.inflate(R.layout.item_download, parent, false)
@@ -246,6 +250,7 @@ class DownloadsActivity : AppCompatActivity() {
         selectedCount.text = "已选 ${selected.size} 项"
         deleteSelected.isEnabled = selected.isNotEmpty()
         deleteSelected.text = if (chkDeleteLocal.isChecked) "删除文件" else "移除记录"
+        mergeTxt.isEnabled = selected.size >= 2
         checkAll.setOnCheckedChangeListener(null)
         checkAll.isChecked = filteredItems.isNotEmpty() && selected.size == filteredItems.size
         checkAll.setOnCheckedChangeListener { _, checked ->
@@ -324,6 +329,67 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     // ---------------------------------------------------------------- 批量处理
+
+    /** 把选中的 TXT 文件按文件名顺序合并成一个新 TXT，保存到下载目录 */
+    private fun confirmMergeTxt() {
+        val targets = items.filter { selected.contains(keyOf(it)) }
+        val txts = targets.filter { extOf(it.name) == "txt" }
+        if (txts.size < 2) {
+            Toast.makeText(this, "请至少选中 2 个 TXT 文件", Toast.LENGTH_SHORT).show()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("合并 TXT")
+            .setMessage("把选中的 ${txts.size} 个 TXT 按文件名顺序合并成一个新文件保存？\n（非 TXT 的选中项会被忽略，原文件保留不动）")
+            .setPositiveButton("合并") { _, _ -> mergeSelectedTxt(txts) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun mergeSelectedTxt(txts: List<Item>) {
+        Toast.makeText(this, "正在合并 ${txts.size} 个文件…", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val sorted = txts.sortedBy { it.name }
+                val sb = StringBuilder()
+                var count = 0
+                sorted.forEach { f ->
+                    val bytes = readItemBytes(f) ?: return@forEach
+                    var text = String(bytes, Charsets.UTF_8)
+                    if (text.contains('\uFFFD')) {
+                        val gbk = try { String(bytes, java.nio.charset.Charset.forName("GBK")) } catch (e: Exception) { text }
+                        if (!gbk.contains('\uFFFD')) text = gbk
+                    }
+                    if (sb.isNotEmpty()) sb.append("\n\n")
+                    sb.append(text)
+                    count++
+                }
+                if (count == 0) {
+                    runOnUiThread { Toast.makeText(this, "合并失败：没有读到内容", Toast.LENGTH_LONG).show() }
+                    return@Thread
+                }
+                val temp = java.io.File(cacheDir, "merge_${System.currentTimeMillis()}.txt")
+                temp.writeText(sb.toString())
+                val name = "合并_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())}.txt"
+                val saved = DownloadHelper.saveFromFile(applicationContext, temp, name, preserveName = true)
+                temp.delete()
+                runOnUiThread {
+                    Toast.makeText(this, "已合并并保存：$saved", Toast.LENGTH_LONG).show()
+                    exitSelection()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, "合并失败：${e.message}", Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
+
+    private fun readItemBytes(item: Item): ByteArray? = try {
+        when {
+            item.uri != null -> contentResolver.openInputStream(item.uri)?.use { it.readBytes() }
+            item.file != null -> item.file.readBytes()
+            else -> null
+        }
+    } catch (e: Exception) { null }
 
     /** 默认动作：只把选中项从下载列表里移除，本地文件保留。 */
     private fun confirmRemoveRecords() {

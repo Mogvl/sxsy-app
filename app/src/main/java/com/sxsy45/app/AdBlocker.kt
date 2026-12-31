@@ -335,6 +335,15 @@ function popadv_intertime(){return true;}
       if(el && el.parentNode){ el.parentNode.removeChild(el); }
     }
   }catch(e){}
+
+  // 手机版顶部广告栏/导航里的外链推广（/go.php?k=...：电子姬AI、黄果漫剧、糖心Vlog 等）：直接隐藏
+  try{
+    var gos=document.querySelectorAll('a[href*="go.php?"]');
+    for(var gi=0;gi<gos.length;gi++){
+      var ga=gos[gi];
+      if(ga && ga.style) ga.style.display='none';
+    }
+  }catch(e){}
 })();
 """.trimIndent()
     }

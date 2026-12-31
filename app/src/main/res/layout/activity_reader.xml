@@ -147,6 +147,19 @@
                 android:text="目录"
                 android:textColor="#1E293B"
                 android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/btnTts"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/reader_btn_bg"
+                android:minHeight="0dp"
+                android:minWidth="0dp"
+                android:text="朗读"
+                android:textColor="#1E293B"
+                android:textSize="14sp" />
         </LinearLayout>
     </LinearLayout>
 </LinearLayout>

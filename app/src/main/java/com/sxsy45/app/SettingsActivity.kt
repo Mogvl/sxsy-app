@@ -23,6 +23,10 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var etCustomJs: EditText
     private lateinit var tvRetention: TextView
     private lateinit var cbDesktop: CheckBox
+    private lateinit var cbNoImage: CheckBox
+    private lateinit var cbDark: CheckBox
+    private lateinit var tvLock: TextView
+    private lateinit var tvProxy: TextView
 
     // 历史记录保留时长选项（值 = 毫秒，0 = 不自动删除）
     private data class RetentionOption(val label: String, val millis: Long)
@@ -49,15 +53,23 @@ class SettingsActivity : AppCompatActivity() {
         etCustomJs = findViewById(R.id.etCustomJs)
         tvRetention = findViewById(R.id.tvRetention)
         cbDesktop = findViewById(R.id.cbDesktop)
+        cbNoImage = findViewById(R.id.cbNoImage)
+        cbDark = findViewById(R.id.cbDark)
+        tvLock = findViewById(R.id.tvLock)
+        tvProxy = findViewById(R.id.tvProxy)
 
         // 回填当前配置（首次未配置时预填默认网址，用户确认后可保存）
         // 不预填默认域名：留空表示「每次启动自动取最新地址」，避免用户一点保存就把域名钉死
         etUrl.setText(Prefs.getUrl(this))
         cbDesktop.isChecked = Prefs.isDesktopMode(this)
+        cbNoImage.isChecked = Prefs.isNoImage(this)
+        cbDark.isChecked = Prefs.isDarkWeb(this)
         etDownloadDir.setText(Prefs.getDownloadDir(this))
         etCustomJs.setText(Prefs.getCustomJs(this))
         Prefs.setAdBlock(this, true)
         updateRetentionLabel()
+        updateLockLabel()
+        updateProxyLabel()
 
         // 诊断菜单开关已移除：诊断功能的开启/关闭仅通过「连击重置5次」弹窗操作
         findViewById<MaterialButton>(R.id.btnSave).setOnClickListener { save() }
@@ -66,6 +78,10 @@ class SettingsActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.btnImportScript).setOnClickListener { pickScriptFile() }
         findViewById<MaterialButton>(R.id.btnClearScript).setOnClickListener { clearScript() }
         findViewById<View>(R.id.retentionRow).setOnClickListener { chooseRetention() }
+        findViewById<View>(R.id.lockRow).setOnClickListener { onLockRowClicked() }
+        findViewById<View>(R.id.proxyRow).setOnClickListener { showProxyDialog() }
+        findViewById<MaterialButton>(R.id.btnCheckUpdate).setOnClickListener { checkUpdate() }
+        findViewById<MaterialButton>(R.id.btnExportLog).setOnClickListener { exportDebugLog() }
     }
 
     // —— 导入本地脚本 ——
@@ -239,6 +255,8 @@ class SettingsActivity : AppCompatActivity() {
             } catch (e: Exception) { /* 忽略 */ }
         }
         Prefs.setDesktopMode(this, cbDesktop.isChecked)
+        Prefs.setNoImage(this, cbNoImage.isChecked)
+        Prefs.setDarkWeb(this, cbDark.isChecked)
         Prefs.setDownloadDir(this, etDownloadDir.text.toString().trim().ifBlank { "尚香书院" })
         Prefs.setCustomJs(this, etCustomJs.text.toString())
         Prefs.setAdBlock(this, true)
@@ -249,6 +267,8 @@ class SettingsActivity : AppCompatActivity() {
     private fun reset() {
         etUrl.setText("")   // 恢复默认 = 不锁定域名，启动时自动取最新地址
         cbDesktop.isChecked = false   // 默认手机版
+        cbNoImage.isChecked = false
+        cbDark.isChecked = false
         etDownloadDir.setText("尚香书院")
         etCustomJs.setText("")
         Prefs.setCustomJs(this, "")
@@ -291,6 +311,159 @@ class SettingsActivity : AppCompatActivity() {
         // 诊断日志数据一并清空
         DebugLog.clear()
         Toast.makeText(this, "已清除缓存与浏览数据", Toast.LENGTH_SHORT).show()
+    }
+
+    // ---------------------------------------------------------------- 应用锁 / 代理 / 检查更新 / 导出日志
+
+    private fun updateLockLabel() {
+        tvLock.text = if (AppLock.isEnabled(this)) "已开启" else "未开启"
+    }
+
+    private fun updateProxyLabel() {
+        tvProxy.text = Prefs.getProxy(this).ifBlank { "未设置" }
+    }
+
+    private fun onLockRowClicked() {
+        if (!AppLock.isEnabled(this)) {
+            showSetPinDialog()
+            return
+        }
+        val et = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            hint = "输入当前 PIN"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("应用锁已开启")
+            .setMessage("输入当前 PIN 可关闭应用锁")
+            .setView(et)
+            .setPositiveButton("关闭应用锁") { _, _ ->
+                if (AppLock.verify(this, et.text.toString().trim())) {
+                    AppLock.clear(this)
+                    updateLockLabel()
+                    Toast.makeText(this, "已关闭应用锁", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "PIN 错误", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNeutralButton("修改 PIN") { _, _ -> showSetPinDialog() }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showSetPinDialog() {
+        val et = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            hint = "4-8 位数字 PIN"
+        }
+        AlertDialog.Builder(this)
+            .setTitle("设置应用锁 PIN")
+            .setMessage("设置后，每次从后台回到应用都需要输入 PIN。")
+            .setView(et)
+            .setPositiveButton("确定") { _, _ ->
+                val pin = et.text.toString().trim()
+                if (pin.length < 4 || pin.length > 8 || !pin.all { it.isDigit() }) {
+                    Toast.makeText(this, "请输入 4-8 位纯数字", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                AppLock.setPin(this, pin)
+                updateLockLabel()
+                Toast.makeText(this, "应用锁已开启", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showProxyDialog() {
+        val et = EditText(this).apply {
+            hint = "host:port，例如 127.0.0.1:7890"
+            setText(Prefs.getProxy(this@SettingsActivity))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("应用内 HTTP 代理")
+            .setMessage("仅对本 App 生效（网页和下载都走这个代理），留空表示不使用代理。保存后返回主界面生效。")
+            .setView(et)
+            .setPositiveButton("保存") { _, _ ->
+                val v = et.text.toString().trim()
+                if (v.isNotEmpty()) {
+                    var s = v
+                    if (s.startsWith("http://", ignoreCase = true)) s = s.substring(7)
+                    s = s.trimEnd('/')
+                    val idx = s.lastIndexOf(':')
+                    val port = if (idx > 0) s.substring(idx + 1).toIntOrNull() else null
+                    if (idx <= 0 || port == null || port !in 1..65535 || s.substring(0, idx).isBlank()) {
+                        Toast.makeText(this, "格式不对，应为 host:port", Toast.LENGTH_SHORT).show()
+                        return@setPositiveButton
+                    }
+                }
+                Prefs.setProxy(this, v)
+                updateProxyLabel()
+                Toast.makeText(this, if (v.isEmpty()) "已关闭代理" else "已保存代理设置", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun checkUpdate() {
+        Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show()
+        Thread {
+            val info = UpdateChecker.fetchLatest(this)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (info == null) {
+                    Toast.makeText(this, "检查更新失败，请检查网络", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                val cur = UpdateChecker.currentVersion(this)
+                if (!UpdateChecker.isNewer(info.tag, cur)) {
+                    AlertDialog.Builder(this)
+                        .setTitle("检查更新")
+                        .setMessage("已是最新版本 v$cur")
+                        .setPositiveButton("确定", null)
+                        .show()
+                    return@runOnUiThread
+                }
+                val msg = buildString {
+                    append("最新版本：${info.tag}\n")
+                    append("当前版本：v$cur\n\n")
+                    append(info.body.take(1800))
+                }
+                val url = info.downloadUrl ?: info.pageUrl
+                AlertDialog.Builder(this)
+                    .setTitle("发现新版本 ${info.tag}")
+                    .setMessage(msg)
+                    .setPositiveButton("前往下载") { _, _ ->
+                        try {
+                            startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)))
+                        } catch (e: Exception) {
+                            Toast.makeText(this, "无法打开链接", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+        }.start()
+    }
+
+    private fun exportDebugLog() {
+        val text = DebugLog.dump()
+        if (text.isBlank()) {
+            Toast.makeText(this, "暂无诊断日志（先在设置页连点「重置」5 次开启诊断功能）", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            val f = java.io.File(cacheDir, "sxsy-debug-${System.currentTimeMillis()}.txt")
+            f.writeText(text)
+            val uri = androidx.core.content.FileProvider.getUriForFile(this, "${packageName}.fileprovider", f)
+            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                putExtra(android.content.Intent.EXTRA_SUBJECT, "尚香书院诊断日志")
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(android.content.Intent.createChooser(intent, "导出诊断日志"))
+        } catch (e: Exception) {
+            Toast.makeText(this, "导出失败：${e.message}", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onSupportNavigateUp(): Boolean {
