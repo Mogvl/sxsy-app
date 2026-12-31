@@ -116,7 +116,9 @@ class ReaderActivity : AppCompatActivity() {
         Theme("浅灰", 0xFFE8E8E8.toInt(), 0xFF333333.toInt()),
         Theme("淡蓝", 0xFFDCE9F7.toInt(), 0xFF1F3350.toInt()),
         Theme("淡粉", 0xFFFBE9EF.toInt(), 0xFF4D2E3A.toInt()),
-        Theme("深灰", 0xFF2A2A2E.toInt(), 0xFFC9C9CF.toInt(), isDark = true)
+        Theme("深灰", 0xFF2A2A2E.toInt(), 0xFFC9C9CF.toInt(), isDark = true),
+        // 取自番茄小说护眼绿截图：#E7F0DB 背景 + 黑字
+        Theme("浅绿护眼", 0xFFE7F0DB.toInt(), 0xFF111111.toInt())
     )
 
     private val chapterRegex = Regex(

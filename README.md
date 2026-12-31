@@ -1,6 +1,6 @@
 # 尚香书院（Discuz! X3.5 小说论坛客户端）
 
-基于 Android WebView 的 Discuz! X3.5 小说论坛壳应用。当前版本 **v1.9.8**。
+基于 Android WebView 的 Discuz! X3.5 小说论坛壳应用。当前版本 **v1.9.9**。
 
 ## 功能
 
@@ -47,6 +47,11 @@ gradlew assembleDebug      # 或 assembleRelease（需 keystore.properties）
 `keystore.properties`（指向 `sxsy.keystore`）已通过 `.gitignore` 排除，请自行备份 —— 密钥丢失后新版本将无法覆盖安装。
 
 ## 更新日志
+
+### v1.9.9
+
+- 阅读器新增「浅绿护眼」背景主题（番茄小说护眼色：背景 `#E7F0DB` + 黑字），在阅读设置 / 背景色块里选择
+- 版本号 1.9.8/52 → 1.9.9/53
 
 ### v1.9.8
 
