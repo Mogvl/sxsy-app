@@ -1367,10 +1367,9 @@ class MainActivity : AppCompatActivity() {
      * + 残留的弹窗广告节点。
      *
      * 规则与脚本都在 [AdBlocker] 里；这里只负责按需注入并打日志。
-     * 注意：**只在 onPageFinished（文档完整解析后）执行**，且脚本内部只处理
-     * `table.fl_tb` 里的 `td.fl_g` 格子。论坛页里塞广告图片/区块链接是外链分区自身的性质，
-     * 只有整块格子（或整行）被摘掉、该行仍留有其它非广告内容时才保留，
-     * 这样广告消失且不影响正常帖子的图文排版。
+     * 注意：**只在 onPageFinished（文档完整解析后）执行**，电脑版处理 `table.fl_tb` 里的
+     * `td.fl_g` 格子，手机版处理 `.forumlist / .sub-forum` 里的 `li`
+     * （文案判据 + 已知外链 fid 兜底）。
      * 早于此（onPageCommitVisible）或按「空行」全文档清理都会误伤帖子页的布局表格 —— 会显示错位。
      */
     private fun injectForumCleanup() {
@@ -1392,7 +1391,9 @@ class MainActivity : AppCompatActivity() {
     var n = e.target, hops = 0;
     while(n && n.nodeType===1 && hops++<8){
       var href = (n.getAttribute && n.getAttribute('href')) || '';
-      if(href.indexOf('attachpay') >= 0){
+      // 只接管真正的购买入口 action=attachpay / mod=attachpay；
+      // 「记录」链接 action=viewattachpayments 里也含 attachpay 子串，必须排除
+      if(/(?:action|mod)=attachpay(?:&|$)/i.test(href)){
         e.preventDefault();
         e.stopPropagation();
         try{
@@ -1426,6 +1427,9 @@ class MainActivity : AppCompatActivity() {
      * 购买成功后附件区会变成可下载，用户再点一次附件即真下载文件。
      */
     private fun tryAutoPay() {
+        // fwin 购买浮层是电脑版模板的弹窗；手机版点附件由 attachpay 点击拦截直接走原生购买，
+        // 不需要注入这个观察脚本（白白挂 MutationObserver + 45 秒定时器）
+        if (!Prefs.isDesktopMode(this)) return
         if (!Prefs.isAutoPayAttachment(this)) return
         val maxPrice = Prefs.getAutoPayMaxPrice(this)
         if (maxPrice <= 0) return
@@ -2507,7 +2511,7 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    /** UA 由设置页开关决定，默认电脑版 */
+    /** UA 由设置页开关决定，默认手机版 */
     private fun buildUserAgent(): String {
         return if (Prefs.isDesktopMode(this)) {
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +

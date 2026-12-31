@@ -65,7 +65,10 @@ object AdBlocker {
     private val forumNames: MutableMap<Int, String> =
         Collections.synchronizedMap(HashMap<Int, String>())
 
-    /** 初始化时用快照里已知的外链分区名，便于日志对照（不参与判定） */
+    /** 快照里已确认的外链推广分区 fid：手机版列表页不一定输出「链接到外部地址」文案，用它兜底 */
+    private val SEED_EXTERNAL_FIDS = setOf(19, 21, 25, 40, 41)
+
+    /** 初始化时用快照里已知的外链分区名，便于日志对照与拦截提示 */
     init {
         forumNames[19] = "抖阴小视频"
         forumNames[21] = "涩里番"
@@ -73,6 +76,11 @@ object AdBlocker {
         forumNames[40] = "黄果短剧"
         forumNames[41] = "电子姬AI"
     }
+
+    /** 是否已知外链分区 fid（快照种子 + 运行期学到的） */
+    private fun isKnownExternalFid(fid: Int): Boolean =
+        fid in SEED_EXTERNAL_FIDS ||
+            synchronized(learnedExternalFids) { fid in learnedExternalFids }
 
     /** 资源层拦截：URL 里出现这些片段即视为广告资源 */
     private val BLOCKED_URL_PARTS = listOf(
@@ -145,9 +153,9 @@ function popadv_intertime(){return true;}
         }
     }
 
-    /** 已动态学习到的外链分区 fid（快照 + 运行期新增），供日志展示 */
+    /** 已知的外链分区 fid（快照种子 + 运行期学到的），供清理脚本与日志展示 */
     fun knownExternalFids(): List<Int> = synchronized(learnedExternalFids) {
-        learnedExternalFids.sorted()
+        (SEED_EXTERNAL_FIDS + learnedExternalFids).distinct().sorted()
     }
 
     /** 供脚本使用的判据文本（含中文/繁体/英文三种，JS 里统一小写比对） */
@@ -157,7 +165,7 @@ function popadv_intertime(){return true;}
     fun isHiddenForumUrl(url: String?): Boolean {
         val fid = forumIdOf(url) ?: return false
         if (fid in NEVER_EXTERNAL_FIDS) return false
-        return synchronized(learnedExternalFids) { fid in learnedExternalFids }
+        return isKnownExternalFid(fid)
     }
 
     /** 外链分区名（仅用于提示文案，可能为 null） */
@@ -197,9 +205,11 @@ function popadv_intertime(){return true;}
      */
     fun cleanupJs(): String {
         val marks = EXT_LINK_MARKS.joinToString(",") { "'" + it.replace("'", "") + "'" }
+        val known = knownExternalFids().joinToString(",")
         return """
 (function(){
   var MARKS=[$marks];
+  var KNOWNFIDS=[$known];
   var found={}, names={};
   function isExtText(s){
     if(!s) return false;
@@ -266,6 +276,42 @@ function popadv_intertime(){return true;}
       if((row.textContent||'').replace(/\s|\u00a0/g,'').length>0) continue;
       if(row.parentNode) row.parentNode.removeChild(row);
     }
+  }
+
+  // ---- 手机版模板（touch）外链分区隐藏 ----
+  // 手机版论坛列表（discuz.htm）：.forumlist .sub-forum.mlistN > ul > li；
+  // 外链分区在 1/2 列布局下会渲染 <p class="mtxt">链接到外部地址</p>（同电脑版判据）；
+  // 3/4 列布局、子版块列表（forumdisplay_subforum.htm）不输出该文案 → 用已知外链 fid 兜底。
+  function isKnownFid(fid){
+    for(var ki=0;ki<KNOWNFIDS.length;ki++){ if(KNOWNFIDS[ki]===fid) return true; }
+    return false;
+  }
+  var mlis=document.querySelectorAll('.forumlist li, .sub-forum li'), mi, mli, mlink, mfid, mtext, mknown;
+  for(mi=0;mi<mlis.length;mi++){
+    mli=mlis[mi];
+    if(!mli.parentNode) continue;
+    mlink=mli.querySelector('a[href*="mod=forumdisplay"],a[href*="fid="]');
+    if(!mlink) continue;
+    var mfm=(mlink.getAttribute('href')||'').match(/[?&]fid=(\d+)/);
+    if(!mfm) continue;
+    mfid=parseInt(mfm[1],10);
+    if(!mfid) continue;
+    var mtxt=mli.querySelector('.mtxt');
+    mtext=mtxt ? isExtText(mtxt.textContent) : false;
+    mknown=isKnownFid(mfid);
+    if(!mtext && !mknown) continue;
+    // 版块名：取 .mtit（去掉「今日: N」等数字角标），供导航拦截提示
+    var mname='';
+    var mtit=mli.querySelector('.mtit');
+    if(mtit){
+      var mclone=mtit.cloneNode(true);
+      var mnum=mclone.querySelector('.mnum');
+      if(mnum && mnum.parentNode) mnum.parentNode.removeChild(mnum);
+      mname=(mclone.textContent||'').replace(/\s|\u00a0/g,'');
+      if(mname.length>24) mname=mname.slice(0,24);
+    }
+    if(!found[mfid]){ found[mfid]=1; names[mfid]=mname; }
+    mli.parentNode.removeChild(mli);
   }
 
   // 上报新发现的外链分区 fid 与版块名，供原生导航层拦截自适应、提示更具体

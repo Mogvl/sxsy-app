@@ -1,6 +1,6 @@
 # 尚香书院（Discuz! X3.5 小说论坛客户端）
 
-基于 Android WebView 的 Discuz! X3.5 小说论坛壳应用。当前版本 **v1.9.4**。
+基于 Android WebView 的 Discuz! X3.5 小说论坛壳应用。当前版本 **v1.9.5**。
 
 ## 功能
 
@@ -42,6 +42,12 @@ gradlew assembleDebug      # 或 assembleRelease（需 keystore.properties）
 `keystore.properties`（指向 `sxsy.keystore`）已通过 `.gitignore` 排除，请自行备份 —— 密钥丢失后新版本将无法覆盖安装。
 
 ## 更新日志
+
+### v1.9.5
+
+- **手机版外链推广分区隐藏**：手机版（touch 模板）论坛列表 / 子版块列表的 `li` 也按 Discuz 官方文案「链接到外部地址」（`.mtxt`）识别并移除，并上报 fid 供导航层拦截；3/4 列布局和子版块列表不输出该文案，用已知外链 fid（快照 19/21/25/40/41 + 运行期学到的）兜底。导航层拦截也纳入这些已知 fid，点错时直接提示「是外链推广站，已屏蔽」
+- **修复「记录」链接被误当成购买**：`attachpay` 点击接管原来按子串匹配，`action=viewattachpayments`（记录）也含 `attachpay`，点它会误触发购买流程并提示「未解析到购买表单」；改为精确匹配 `action=attachpay` / `mod=attachpay`
+- 版本号 1.9.4/48 → 1.9.5/49
 
 ### v1.9.4
 
