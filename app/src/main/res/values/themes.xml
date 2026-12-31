@@ -95,6 +95,15 @@
         <item name="android:letterSpacing">0.06</item>
     </style>
 
+    <!-- 阅读设置面板行标签 -->
+    <style name="ReaderRowLabel">
+        <item name="android:layout_width">44dp</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/text_strong</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+
     <!-- 说明文字 -->
     <style name="SxsyHint">
         <item name="android:textColor">@color/text_muted</item>

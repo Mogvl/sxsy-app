@@ -29,7 +29,7 @@
                 android:lineSpacingMultiplier="1.4" />
         </ScrollView>
 
-        <!-- 翻页模式：左右分页阅读（滑动 / 覆盖 / 无动画） -->
+        <!-- 翻页模式：左右分页阅读（仿真 / 覆盖 / 平移 / 无动画） -->
         <FrameLayout
             android:id="@+id/pageContainer"
             android:layout_width="match_parent"
@@ -57,157 +57,553 @@
                 android:textSize="18sp"
                 android:visibility="invisible" />
         </FrameLayout>
+
+        <!-- 护眼模式暖色滤光遮罩 -->
+        <View
+            android:id="@+id/eyeOverlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#24FFB74D"
+            android:clickable="false"
+            android:focusable="false"
+            android:visibility="gone" />
     </FrameLayout>
 
-    <!-- 顶部栏（点屏幕中部呼出/隐藏） -->
+    <!-- 顶部栏（番茄小说风格：返回 / 加入书架 / 下载 / 评论 / 搜索 / 更多） -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
-        android:layout_height="52dp"
+        android:layout_height="48dp"
         android:layout_gravity="top"
         android:background="#FFFFFF"
+        android:clickable="true"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="4dp"
-        android:paddingEnd="14dp"
+        android:paddingEnd="4dp"
         android:visibility="gone">
 
-        <TextView
+        <ImageView
             android:id="@+id/btnReaderBack"
             android:layout_width="44dp"
-            android:layout_height="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="返回"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_reader_back" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/btnShelf"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:clickable="true"
             android:focusable="true"
-            android:gravity="center"
-            android:text="‹"
+            android:paddingStart="8dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="8dp"
+            android:text="加入书架"
             android:textColor="@color/text_strong"
-            android:textSize="30sp" />
+            android:textSize="14sp" />
 
-        <TextView
-            android:id="@+id/tvReaderTitle"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/text_strong"
-            android:textSize="16sp"
-            android:textStyle="bold" />
+        <ImageView
+            android:id="@+id/btnReaderDownload"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="下载"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_reader_download" />
 
-        <TextView
-            android:id="@+id/tvReaderSubtitle"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
+        <ImageView
+            android:id="@+id/btnReaderComment"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="书籍信息"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_reader_comment" />
+
+        <ImageView
+            android:id="@+id/btnReaderSearch"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="搜索"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_reader_search" />
+
+        <ImageView
+            android:id="@+id/btnReaderMore"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="更多"
+            android:padding="8dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_reader_more" />
     </LinearLayout>
 
-    <!-- 底部栏（番茄小说风格：上一章 / 目录 / 下一章 · 背景 / 设置 / 朗读） -->
+    <!-- 底部面板（番茄小说风格：亮度 / 字号 / 颜色 / 背景 / 翻页 / 其他 + 底部导航） -->
     <LinearLayout
         android:id="@+id/bottomBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
         android:background="@drawable/reader_panel_bg"
-        android:elevation="6dp"
+        android:clickable="true"
+        android:elevation="8dp"
         android:orientation="vertical"
-        android:paddingStart="10dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="10dp"
-        android:paddingBottom="12dp"
         android:visibility="gone">
 
-        <LinearLayout
+        <ScrollView
+            android:id="@+id/settingsScroll"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/settingsPanel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingStart="16dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="2dp">
+
+                <!-- 亮度 + 护眼模式 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:minHeight="46dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tvLabelBright"
+                        style="@style/ReaderRowLabel"
+                        android:text="亮度" />
+
+                    <SeekBar
+                        android:id="@+id/brightSeek"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:max="100"
+                        android:paddingStart="0dp"
+                        android:paddingEnd="0dp"
+                        android:progress="80"
+                        android:progressDrawable="@drawable/reader_seek_track"
+                        android:splitTrack="false"
+                        android:thumb="@drawable/reader_seek_thumb" />
+
+                    <LinearLayout
+                        android:id="@+id/btnEyeCare"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingStart="8dp"
+                        android:paddingTop="8dp"
+                        android:paddingEnd="2dp"
+                        android:paddingBottom="8dp">
+
+                        <TextView
+                            android:id="@+id/tvEyeCare"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="护眼模式"
+                            android:textColor="@color/text_strong"
+                            android:textSize="13sp" />
+
+                        <ImageView
+                            android:id="@+id/ivEyeCare"
+                            android:layout_width="18dp"
+                            android:layout_height="18dp"
+                            android:layout_marginStart="3dp"
+                            android:contentDescription="护眼模式"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_reader_eye" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- 字号 A- 21 A+ + 字体 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:gravity="center_vertical"
+                    android:minHeight="48dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tvLabelFontSize"
+                        style="@style/ReaderRowLabel"
+                        android:text="字号" />
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnFontMinus"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="A⁻"
+                            android:textSize="16sp" />
+
+                        <TextView
+                            android:id="@+id/tvFontSize"
+                            android:layout_width="38dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:text="18"
+                            android:textColor="@color/text_strong"
+                            android:textSize="15sp" />
+
+                        <TextView
+                            android:id="@+id/btnFontPlus"
+                            android:layout_width="0dp"
+                            android:layout_height="38dp"
+                            android:layout_weight="1"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="A⁺"
+                            android:textSize="16sp" />
+
+                        <TextView
+                            android:id="@+id/btnFontFamily"
+                            android:layout_width="wrap_content"
+                            android:layout_height="38dp"
+                            android:layout_marginStart="8dp"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:maxWidth="96dp"
+                            android:paddingStart="12dp"
+                            android:paddingEnd="10dp"
+                            android:singleLine="true"
+                            android:ellipsize="end"
+                            android:text="系统默认 ›"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- 颜色（圆形色块） -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:minHeight="52dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tvLabelColor"
+                        style="@style/ReaderRowLabel"
+                        android:text="颜色" />
+
+                    <HorizontalScrollView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/colorRow"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+                </LinearLayout>
+
+                <!-- 背景（圆角矩形纹理色块） -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:minHeight="56dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tvLabelBg"
+                        style="@style/ReaderRowLabel"
+                        android:text="背景" />
+
+                    <HorizontalScrollView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/bgRow"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+                </LinearLayout>
+
+                <!-- 翻页方式 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:minHeight="48dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tvLabelMode"
+                        style="@style/ReaderRowLabel"
+                        android:text="翻页" />
+
+                    <LinearLayout
+                        android:id="@+id/modeRow"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:padding="3dp" />
+                </LinearLayout>
+
+                <!-- 其他：间距设置 / 缩进设置 / 更多 -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:minHeight="48dp"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/tvLabelOther"
+                        style="@style/ReaderRowLabel"
+                        android:text="其他" />
+
+                    <LinearLayout
+                        android:id="@+id/spacingGroup"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/btnSpacingSettings"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="间距设置"
+                            android:textSize="13sp" />
+
+                        <View
+                            android:id="@+id/spacingDivider"
+                            android:layout_width="1dp"
+                            android:layout_height="16dp" />
+
+                        <TextView
+                            android:id="@+id/btnIndentSettings"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="缩进设置"
+                            android:textSize="13sp" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/btnMore"
+                        android:layout_width="wrap_content"
+                        android:layout_height="38dp"
+                        android:layout_marginStart="8dp"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingStart="14dp"
+                        android:paddingEnd="12dp"
+                        android:text="更多 ›"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/btnAutoRead"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingStart="14dp"
+                    android:paddingTop="10dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="10dp"
+                    android:text="开启自动阅读 ▷"
+                    android:textColor="@color/text_strong"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </ScrollView>
+
+        <View
+            android:id="@+id/readerDivider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#14000000" />
+
+        <!-- 底部导航：目录 / 夜间 / 设置 / 听书 -->
+        <LinearLayout
+            android:id="@+id/bottomNav"
+            android:layout_width="match_parent"
+            android:layout_height="58dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnPrevChapter"
-                style="@style/SxsyButton.Outlined"
+            <LinearLayout
+                android:id="@+id/navCatalog"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:minHeight="0dp"
-                android:minWidth="0dp"
-                android:paddingTop="9dp"
-                android:paddingBottom="9dp"
-                android:text="上一章" />
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnCatalog"
-                style="@style/SxsyButton.Outlined"
+                <ImageView
+                    android:id="@+id/ivNavCatalog"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:contentDescription="目录"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_reader_catalog" />
+
+                <TextView
+                    android:id="@+id/tvNavCatalog"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:includeFontPadding="false"
+                    android:text="目录"
+                    android:textColor="@color/text_strong"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/navNight"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_marginStart="6dp"
-                android:minHeight="0dp"
-                android:minWidth="0dp"
-                android:paddingTop="9dp"
-                android:paddingBottom="9dp"
-                android:text="目录" />
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnNextChapter"
-                style="@style/SxsyButton.Outlined"
+                <ImageView
+                    android:id="@+id/ivNavNight"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:contentDescription="夜间"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_reader_moon" />
+
+                <TextView
+                    android:id="@+id/tvNavNight"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:includeFontPadding="false"
+                    android:text="夜间"
+                    android:textColor="@color/text_strong"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/navSettings"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_marginStart="6dp"
-                android:minHeight="0dp"
-                android:minWidth="0dp"
-                android:paddingTop="9dp"
-                android:paddingBottom="9dp"
-                android:text="下一章" />
-        </LinearLayout>
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical">
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+                <ImageView
+                    android:id="@+id/ivNavSettings"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:contentDescription="设置"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_reader_settings" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnTheme"
-                style="@style/SxsyButton.Outlined"
+                <TextView
+                    android:id="@+id/tvNavSettings"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:includeFontPadding="false"
+                    android:text="设置"
+                    android:textColor="@color/text_strong"
+                    android:textSize="11sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/navTts"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:minHeight="0dp"
-                android:minWidth="0dp"
-                android:paddingTop="9dp"
-                android:paddingBottom="9dp"
-                android:text="背景" />
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="vertical">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnSettings"
-                style="@style/SxsyButton.Outlined"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="6dp"
-                android:minHeight="0dp"
-                android:minWidth="0dp"
-                android:paddingTop="9dp"
-                android:paddingBottom="9dp"
-                android:text="设置" />
+                <ImageView
+                    android:id="@+id/ivNavTts"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:contentDescription="听书"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_reader_headphones" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnTts"
-                style="@style/SxsyButton.Outlined"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="6dp"
-                android:minHeight="0dp"
-                android:minWidth="0dp"
-                android:paddingTop="9dp"
-                android:paddingBottom="9dp"
-                android:text="朗读" />
+                <TextView
+                    android:id="@+id/tvNavTts"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:includeFontPadding="false"
+                    android:text="听书"
+                    android:textColor="@color/text_strong"
+                    android:textSize="11sp" />
+            </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

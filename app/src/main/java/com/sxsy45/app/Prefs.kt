@@ -43,8 +43,20 @@ object Prefs {
     private const val KEY_READER_FONT_SIZE = "reader_font_size"
     private const val KEY_READER_POS_PREFIX = "reader_pos_"
     private const val KEY_READER_LINE_SPACING = "reader_line_spacing"
-    /** 阅读器翻页方式：scroll（上下滚动）/ slide（平移）/ cover（覆盖）/ none（无动画） */
+    /** 阅读器翻页方式：simulate（仿真）/ cover（覆盖）/ slide（平移）/ scroll（上下）/ none（无动画） */
     private const val KEY_READER_PAGE_MODE = "reader_page_mode"
+    /** 阅读器字体：default / serif / medium / mono */
+    private const val KEY_READER_FONT = "reader_font"
+    /** 阅读器段间距（段落间额外空行数 0..2，默认 1 = 适中） */
+    private const val KEY_READER_PARA_SPACING = "reader_para_spacing"
+    /** 段首缩进（两个全角空格） */
+    private const val KEY_READER_INDENT = "reader_indent"
+    /** 护眼模式（暖色滤光遮罩） */
+    private const val KEY_READER_EYE_CARE = "reader_eye_care"
+    /** 阅读器背景纹理：0 纯色 / 1 竹影 / 2 云雾 / 3 绿叶 */
+    private const val KEY_READER_BG_PATTERN = "reader_bg_pattern"
+    /** 书架（本地 TXT 书名集合） */
+    private const val KEY_READER_SHELF = "reader_shelf"
     /** 自动购买时单次售价上限（超过此价格的附件不买，留给用户手动确认） */
     private const val KEY_AUTO_PAY_MAX = "auto_pay_max_price"
     /** 可信论坛域名（发布页跳转命中过的真实论坛域名，论坛换域名后仍需认得） */
@@ -179,10 +191,44 @@ object Prefs {
 
     fun clearSearchHistory(ctx: Context) = sp(ctx).edit().remove(KEY_SEARCH_HISTORY).apply()
 
-    /** 阅读器翻页方式（默认上下滚动） */
+    /** 阅读器翻页方式（默认覆盖翻页，番茄小说默认样式） */
     fun getReaderPageMode(ctx: Context): String =
-        sp(ctx).getString(KEY_READER_PAGE_MODE, "scroll") ?: "scroll"
+        sp(ctx).getString(KEY_READER_PAGE_MODE, "cover") ?: "cover"
     fun setReaderPageMode(ctx: Context, v: String) = sp(ctx).edit().putString(KEY_READER_PAGE_MODE, v).apply()
+
+    /** 阅读器字体 */
+    fun getReaderFont(ctx: Context): String = sp(ctx).getString(KEY_READER_FONT, "default") ?: "default"
+    fun setReaderFont(ctx: Context, v: String) = sp(ctx).edit().putString(KEY_READER_FONT, v).apply()
+
+    /** 段间距（段落间额外空行数 0..2，默认 1） */
+    fun getReaderParaSpacing(ctx: Context): Int =
+        sp(ctx).getInt(KEY_READER_PARA_SPACING, 1).coerceIn(0, 2)
+    fun setReaderParaSpacing(ctx: Context, v: Int) =
+        sp(ctx).edit().putInt(KEY_READER_PARA_SPACING, v.coerceIn(0, 2)).apply()
+
+    /** 段首缩进 */
+    fun isReaderIndent(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_READER_INDENT, true)
+    fun setReaderIndent(ctx: Context, b: Boolean) = sp(ctx).edit().putBoolean(KEY_READER_INDENT, b).apply()
+
+    /** 护眼模式 */
+    fun isReaderEyeCare(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_READER_EYE_CARE, false)
+    fun setReaderEyeCare(ctx: Context, b: Boolean) = sp(ctx).edit().putBoolean(KEY_READER_EYE_CARE, b).apply()
+
+    /** 背景纹理 */
+    fun getReaderBgPattern(ctx: Context): Int =
+        sp(ctx).getInt(KEY_READER_BG_PATTERN, 0).coerceIn(0, 3)
+    fun setReaderBgPattern(ctx: Context, v: Int) =
+        sp(ctx).edit().putInt(KEY_READER_BG_PATTERN, v.coerceIn(0, 3)).apply()
+
+    /** 本地书架 */
+    fun isOnShelf(ctx: Context, name: String): Boolean =
+        sp(ctx).getStringSet(KEY_READER_SHELF, emptySet())?.contains(name) == true
+    fun setOnShelf(ctx: Context, name: String, on: Boolean) {
+        if (name.isBlank()) return
+        val cur = sp(ctx).getStringSet(KEY_READER_SHELF, emptySet())?.toMutableSet() ?: mutableSetOf()
+        if (on) cur.add(name) else cur.remove(name)
+        sp(ctx).edit().putStringSet(KEY_READER_SHELF, cur).apply()
+    }
 
     /** 「诊断日志」菜单是否显示（默认关闭，需在设置里开启） */
     fun isDebugMenuVisible(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_DEBUG_MENU, false)
