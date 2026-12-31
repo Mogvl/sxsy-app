@@ -238,7 +238,6 @@ class MainActivity : AppCompatActivity() {
         threadMode = intent?.getBooleanExtra(EXTRA_THREAD_MODE, false) ?: false
         screenDepth = intent?.getIntExtra(EXTRA_SCREEN_DEPTH, 0) ?: 0
         applyHighRefreshRate()
-        Prefs.setDesktopMode(this, true)
         Prefs.setAdBlock(this, true)
         DebugLog.setEnabled(Prefs.isDebugMenuVisible(this))
         setContentView(R.layout.activity_main)
@@ -1248,6 +1247,19 @@ class MainActivity : AppCompatActivity() {
           if(!isGeneric(x) && !looksUrl(x) && /\.[A-Za-z0-9]{1,6}(\s|,|$)/.test(x)) return x;
         }
       }
+      // ③ 移动端模板（touch）：附件块在 ul.post_attlist > li 里，文件名是 <span class="link f_b">书名.txt</span>
+      try{
+        var pu=a.closest?a.closest('ul.post_attlist'):null;
+        if(pu){
+          var mli=a.closest('li');
+          var mscope=(mli && pu.contains(mli)) ? mli : pu;
+          var fb=mscope.querySelector('span.link.f_b')||mscope.querySelector('.link.f_b')||mscope.querySelector('.f_b');
+          if(fb){
+            var tm=norm(fb.textContent);
+            if(!isGeneric(tm) && !looksUrl(tm)) return tm;
+          }
+        }
+      }catch(e){}
       // 最后兜底：链接自身文字 / title（部分模板直接把文件名写成链接文字）
       // ⚠ 必须**带扩展名**才算文件名：本站直链附件的按钮文字是「白嫖下载」，
       //   没有扩展名，早期版本会把它当成文件名存下来。
@@ -2323,8 +2335,21 @@ class MainActivity : AppCompatActivity() {
       if(t && !/^(下载|附件|免费)$/.test(t)) return t;
       var pn=box?box.querySelector('p.attnm a'):null;
       if(pn){ var t2=norm(pn.textContent); if(t2 && /\.[A-Za-z0-9]{1,6}$/.test(t2)) return t2; }
+      // 移动端模板（touch）：文件名在 ul.post_attlist 的 li 里，<span class="link f_b">书名.txt</span>
+      try{
+        var pu=a.closest?a.closest('ul.post_attlist'):null;
+        if(pu){
+          var li=a.closest('li');
+          var scope=(li && pu.contains(li)) ? li : pu;
+          var fb=scope.querySelector('span.link.f_b')||scope.querySelector('.link.f_b')||scope.querySelector('.f_b');
+          var t3=norm(fb?fb.textContent:'');
+          if(t3 && !/^(下载|附件|免费)$/.test(t3)) return t3;
+        }
+      }catch(e){}
       var at=norm(a.textContent);
-      return at && !/^(下载|附件|免费)$/.test(at) ? at : '';
+      // 只认「以扩展名结尾」的文字：移动端外层 <a> 的 textContent 是整块附件信息（书名+日期+大小…），
+      // 不加限制会把整段文字当文件名
+      return at && /\.[A-Za-z0-9]{1,6}$/.test(at) && !/^(下载|附件|免费)$/.test(at) ? at : '';
     }catch(e){ return ''; }
   }
   function pick(){

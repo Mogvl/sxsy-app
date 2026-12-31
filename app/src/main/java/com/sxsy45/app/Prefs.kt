@@ -31,7 +31,9 @@ object Prefs {
 
     private const val KEY_URL = "forum_url"
     private const val KEY_AD_BLOCK = "ad_block"
-    private const val KEY_DESKTOP = "desktop_mode"
+    // v2：旧版把桌面模式写死为 true 并存进 desktop_mode，升级后会被旧值带偏；
+    // 换新键，默认手机版
+    private const val KEY_DESKTOP = "desktop_mode_v2"
     private const val KEY_DOWNLOAD_DIR = "download_dir"
     private const val KEY_HISTORY_RETENTION = "history_retention"
     private const val KEY_DEBUG_MENU = "debug_menu"
@@ -94,9 +96,9 @@ object Prefs {
     fun isAdBlock(ctx: Context): Boolean = true
     fun setAdBlock(ctx: Context, b: Boolean) = sp(ctx).edit().putBoolean(KEY_AD_BLOCK, true).apply()
 
-    /** 桌面模式：隐藏开关，始终使用电脑版网页。 */
-    fun isDesktopMode(ctx: Context): Boolean = true
-    fun setDesktopMode(ctx: Context, b: Boolean) = sp(ctx).edit().putBoolean(KEY_DESKTOP, true).apply()
+    /** 桌面模式（电脑版网页）：默认关闭 = 手机版页面；可在设置页切换。 */
+    fun isDesktopMode(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_DESKTOP, false)
+    fun setDesktopMode(ctx: Context, b: Boolean) = sp(ctx).edit().putBoolean(KEY_DESKTOP, b).apply()
 
     /** 下载保存目录（位于系统 Download 文件夹内的子目录名，可自定义） */
     fun getDownloadDir(ctx: Context): String =

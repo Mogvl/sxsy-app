@@ -641,13 +641,21 @@ object DownloadHelper {
             .find(html)?.groupValues?.get(1) ?: return null
         val tid = Regex("[?&]tid=(\\d+)", RegexOption.IGNORE_CASE)
             .find(attachPayUrl)?.groupValues?.get(1) ?: ""
-        // 售价 / 余额：兼容「金钱」「金币」两种积分名
+        // 售价 / 余额：兼容「金钱」「金币」两种积分名；同时兼容电脑版（table）与手机版（flex div）模板
         fun numOf(label: String): Int {
-            val re = Regex("$label[^0-9]*[:：]?\\s*</td>\\s*<td[^>]*>\\s*(\\d+)", RegexOption.IGNORE_CASE)
-                .find(html)?.groupValues?.get(1)?.toIntOrNull()
-            if (re != null) return re
-            val re2 = Regex("$label[^0-9]{0,12}(\\d+)").find(html)?.groupValues?.get(1)?.toIntOrNull()
-            return re2 ?: -1
+            // 电脑版模板：<td>售价(金钱)</td><td>2 金钱</td>
+            Regex("$label[^0-9]*[:：]?\\s*</td>\\s*<td[^>]*>\\s*(\\d+)", RegexOption.IGNORE_CASE)
+                .find(html)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+            // 旧兜底：标签与数字间距很短
+            Regex("$label[^0-9]{0,12}(\\d+)", RegexOption.IGNORE_CASE)
+                .find(html)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+            // 手机版模板（touch）：<span class="z">售价(金钱)</span></div><div class="flex-3 xs1">2 金钱</div>
+            Regex("$label[^<]*</span>\\s*</div>\\s*<div[^>]*>\\s*(\\d+)", RegexOption.IGNORE_CASE)
+                .find(html)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+            // 通用兜底：允许标签与数字之间隔着较长的 HTML 标签
+            Regex("$label[^0-9]{0,160}?(\\d+)", RegexOption.IGNORE_CASE)
+                .find(html)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+            return -1
         }
         val price = numOf("售价")
         val balance = numOf("购买后余额")

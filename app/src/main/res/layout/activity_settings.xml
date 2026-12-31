@@ -62,6 +62,23 @@
                     android:text="不带协议会自动补 https://，保存后返回即加载"
                     android:textColor="#64748B"
                     android:textSize="12sp" />
+
+                <CheckBox
+                    android:id="@+id/cbDesktop"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="使用电脑版网页（默认手机版）"
+                    android:textColor="#1E293B"
+                    android:textSize="14sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="切换后保存设置返回即按新页面重新加载"
+                    android:textColor="#64748B"
+                    android:textSize="12sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

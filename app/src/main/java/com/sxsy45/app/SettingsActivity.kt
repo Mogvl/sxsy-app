@@ -6,6 +6,7 @@ import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import android.webkit.WebViewDatabase
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
@@ -21,6 +22,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var etDownloadDir: EditText
     private lateinit var etCustomJs: EditText
     private lateinit var tvRetention: TextView
+    private lateinit var cbDesktop: CheckBox
 
     // 历史记录保留时长选项（值 = 毫秒，0 = 不自动删除）
     private data class RetentionOption(val label: String, val millis: Long)
@@ -46,11 +48,12 @@ class SettingsActivity : AppCompatActivity() {
         etDownloadDir = findViewById(R.id.etDownloadDir)
         etCustomJs = findViewById(R.id.etCustomJs)
         tvRetention = findViewById(R.id.tvRetention)
+        cbDesktop = findViewById(R.id.cbDesktop)
 
         // 回填当前配置（首次未配置时预填默认网址，用户确认后可保存）
         // 不预填默认域名：留空表示「每次启动自动取最新地址」，避免用户一点保存就把域名钉死
         etUrl.setText(Prefs.getUrl(this))
-        Prefs.setDesktopMode(this, true)
+        cbDesktop.isChecked = Prefs.isDesktopMode(this)
         etDownloadDir.setText(Prefs.getDownloadDir(this))
         etCustomJs.setText(Prefs.getCustomJs(this))
         Prefs.setAdBlock(this, true)
@@ -235,7 +238,7 @@ class SettingsActivity : AppCompatActivity() {
                     ?.let { Prefs.addTrustedHost(this, it) }
             } catch (e: Exception) { /* 忽略 */ }
         }
-        Prefs.setDesktopMode(this, true)
+        Prefs.setDesktopMode(this, cbDesktop.isChecked)
         Prefs.setDownloadDir(this, etDownloadDir.text.toString().trim().ifBlank { "尚香书院" })
         Prefs.setCustomJs(this, etCustomJs.text.toString())
         Prefs.setAdBlock(this, true)
@@ -245,7 +248,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun reset() {
         etUrl.setText("")   // 恢复默认 = 不锁定域名，启动时自动取最新地址
-        Prefs.setDesktopMode(this, true)
+        cbDesktop.isChecked = false   // 默认手机版
         etDownloadDir.setText("尚香书院")
         etCustomJs.setText("")
         Prefs.setCustomJs(this, "")
