@@ -38,27 +38,32 @@
         <activity
             android:name=".SettingsActivity"
             android:exported="false"
+            android:theme="@style/Theme.SXSYReader.ActionBar"
             android:windowSoftInputMode="adjustResize"
             android:label="@string/settings_title" />
 
         <activity
             android:name=".DownloadsActivity"
             android:exported="false"
+            android:theme="@style/Theme.SXSYReader.ActionBar"
             android:label="下载文件" />
 
         <activity
             android:name=".HistoryActivity"
             android:exported="false"
+            android:theme="@style/Theme.SXSYReader.ActionBar"
             android:label="历史记录" />
 
         <activity
             android:name=".FavoritesActivity"
             android:exported="false"
+            android:theme="@style/Theme.SXSYReader.ActionBar"
             android:label="收藏夹" />
 
         <activity
             android:name=".ImageViewerActivity"
             android:exported="false"
+            android:theme="@style/Theme.SXSYReader.ActionBar"
             android:label="查看图片" />
 
         <activity
@@ -69,6 +74,7 @@
         <activity
             android:name=".ReaderActivity"
             android:exported="false"
+            android:theme="@style/Theme.SXSYReader.ActionBar"
             android:label="阅读器"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode" />
 

@@ -1,6 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="primary">#3F51B5</color>
-    <color name="primary_dark">#303F9F</color>
-    <color name="accent">#FF5722</color>
+    <!-- bika 风格配色令牌：薰衣草紫主色 + 粉紫点缀 + 浅紫渐变底 -->
+    <color name="primary">#A475D0</color>
+    <color name="primary_dark">#8B5FC0</color>
+    <color name="primary_soft">#EFE5FB</color>
+    <color name="accent">#E6A8D0</color>
+    <color name="accent_soft">#FBEEF6</color>
+
+    <color name="bg">#F8F4FB</color>
+    <color name="bg_grad_start">#F6F0FB</color>
+    <color name="bg_grad_center">#FBF7FC</color>
+    <color name="bg_grad_end">#F3EEF9</color>
+    <color name="card_bg">#FFFFFF</color>
+
+    <color name="text">#332B4D</color>
+    <color name="text_strong">#221C33</color>
+    <color name="text_secondary">#83789B</color>
+    <color name="text_muted">#ABA1BF</color>
+
+    <color name="border">#1AA475D0</color>
+    <color name="border_strong">#33A475D0</color>
+
+    <color name="success">#58C98F</color>
+    <color name="danger">#EC8FA0</color>
+    <color name="warn">#E7B877</color>
 </resources>

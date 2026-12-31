@@ -80,7 +80,7 @@ class FavoritesActivity : AppCompatActivity() {
                 val row = convertView ?: layoutInflater.inflate(R.layout.item_favorite, parent, false)
                 val item = getItem(position)!!
                 val hasNew = item.replies >= 0 && item.replies > item.seenReplies
-                row.setBackgroundColor(if (hasNew) 0xFFFFF8E1.toInt() else Color.WHITE)
+                row.setBackgroundResource(if (hasNew) R.drawable.bg_list_item_highlight else R.drawable.bg_list_item)
                 row.findViewById<TextView>(R.id.itemName).text = item.title.ifBlank { item.url }
                 val parts = ArrayList<String>()
                 if (item.replies >= 0) {

@@ -3,15 +3,21 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:background="@drawable/bg_app_gradient"
     android:orientation="vertical">
 
-    <androidx.appcompat.widget.Toolbar
+    <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="?attr/colorPrimary"
-        app:titleTextColor="@android:color/white"
-        app:popupTheme="@style/ThemeOverlay.MaterialComponents.Light" />
+        android:background="@color/bg"
+        app:navigationIconTint="@color/text_strong"
+        app:titleTextColor="@color/text_strong" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/border" />
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -36,7 +42,8 @@
             android:layout_height="3dp"
             android:layout_gravity="top"
             android:max="100"
-            android:progressTint="?attr/colorAccent"
+            android:progressTint="@color/primary"
+            android:trackTint="@color/primary_soft"
             android:visibility="gone" />
 
     </FrameLayout>

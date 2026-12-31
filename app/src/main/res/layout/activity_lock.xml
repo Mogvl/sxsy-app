@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FFFFFF"
+    android:background="@drawable/bg_app_gradient"
     android:gravity="center"
     android:orientation="vertical"
     android:padding="32dp">
@@ -11,8 +12,8 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="应用已锁定"
-        android:textColor="#1E293B"
-        android:textSize="20sp"
+        android:textColor="@color/text_strong"
+        android:textSize="22sp"
         android:textStyle="bold" />
 
     <TextView
@@ -20,28 +21,29 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:text="请输入应用锁 PIN 解锁"
-        android:textColor="#64748B"
+        android:textColor="@color/text_secondary"
         android:textSize="13sp" />
 
     <EditText
         android:id="@+id/etPin"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="20dp"
-        android:background="@drawable/search_bg"
+        android:layout_marginTop="22dp"
+        android:background="@drawable/bg_input"
         android:gravity="center"
         android:hint="PIN 码"
         android:inputType="numberPassword"
         android:maxLength="8"
-        android:padding="12dp"
-        android:textColor="#1E293B"
-        android:textColorHint="#94A3B8"
+        android:padding="13dp"
+        android:textColor="@color/text_strong"
+        android:textColorHint="@color/text_muted"
         android:textSize="18sp" />
 
-    <Button
+    <com.google.android.material.button.MaterialButton
         android:id="@+id/btnUnlock"
+        style="@style/SxsyButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="18dp"
         android:text="解锁" />
 </LinearLayout>

@@ -1,178 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FFFFFF"
-    android:fillViewport="true">
+    android:background="@drawable/bg_app_gradient"
+    android:fillViewport="true"
+    android:scrollbars="none">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingStart="16dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="24dp">
 
+        <!-- 论坛网址 -->
         <com.google.android.material.card.MaterialCardView
+            style="@style/SxsyCard"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardCornerRadius="12dp"
-            app:cardElevation="0dp"
-            app:strokeColor="#E2E8F0"
-            app:strokeWidth="1dp">
+            android:layout_height="wrap_content">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="18dp">
 
                 <TextView
+                    style="@style/SxsySectionTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="论坛网址"
-                    android:textColor="#1E293B"
-                    android:textStyle="bold"
-                    android:textSize="14sp"
-                    android:textAllCaps="true"
-                    android:letterSpacing="0.05"
-                    android:layout_marginBottom="8dp"/>
+                    android:layout_marginBottom="10dp"
+                    android:text="论坛网址" />
 
-                <com.google.android.material.textfield.TextInputLayout
+                <EditText
+                    android:id="@+id/etUrl"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    app:hintEnabled="false">
-
-                    <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/etUrl"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:hint="论坛网址（留空则每次自动获取最新地址）"
-                        android:textColor="#1E293B"
-                        android:textSize="16sp"
-                        android:background="#FFFFFF"
-                        android:padding="12dp"
-                        android:inputType="textUri"
-                        android:maxLines="1" />
-                </com.google.android.material.textfield.TextInputLayout>
+                    android:background="@drawable/bg_input"
+                    android:hint="留空则每次自动获取最新地址"
+                    android:inputType="textUri"
+                    android:maxLines="1"
+                    android:padding="12dp"
+                    android:textColor="@color/text_strong"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="15sp" />
 
                 <TextView
+                    style="@style/SxsyHint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="不带协议会自动补 https://，保存后返回即加载"
-                    android:textColor="#64748B"
-                    android:textSize="12sp" />
+                    android:text="不带协议会自动补 https://，保存后返回即加载" />
 
                 <CheckBox
                     android:id="@+id/cbDesktop"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginTop="10dp"
                     android:text="使用电脑版网页（默认手机版）"
-                    android:textColor="#1E293B"
+                    android:textColor="@color/text"
                     android:textSize="14sp" />
 
                 <TextView
+                    style="@style/SxsyHint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="切换后保存设置返回即按新页面重新加载"
-                    android:textColor="#64748B"
-                    android:textSize="12sp" />
+                    android:layout_marginTop="2dp"
+                    android:text="切换后保存设置返回即按新页面重新加载" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <!-- 下载与自定义 -->
         <com.google.android.material.card.MaterialCardView
+            style="@style/SxsyCard"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardCornerRadius="12dp"
-            app:cardElevation="0dp"
-            app:strokeColor="#E2E8F0"
-            app:strokeWidth="1dp">
+            android:layout_height="wrap_content">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="18dp">
 
                 <TextView
+                    style="@style/SxsySectionTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="下载与自定义"
-                    android:textColor="#1E293B"
-                    android:textStyle="bold"
-                    android:textSize="14sp"
-                    android:textAllCaps="true"
-                    android:letterSpacing="0.05"
-                    android:layout_marginBottom="8dp"/>
+                    android:layout_marginBottom="10dp"
+                    android:text="下载与自定义" />
 
-                <com.google.android.material.textfield.TextInputLayout
+                <EditText
+                    android:id="@+id/etDownloadDir"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    app:hintEnabled="false">
-
-                    <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/etDownloadDir"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:hint="下载保存目录（默认 尚香书院）"
-                        android:textColor="#1E293B"
-                        android:textSize="16sp"
-                        android:background="#FFFFFF"
-                        android:padding="12dp"
-                        android:inputType="text"
-                        android:maxLines="1" />
-                </com.google.android.material.textfield.TextInputLayout>
+                    android:background="@drawable/bg_input"
+                    android:hint="下载保存目录（默认 尚香书院）"
+                    android:inputType="text"
+                    android:maxLines="1"
+                    android:padding="12dp"
+                    android:textColor="@color/text_strong"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="15sp" />
 
                 <TextView
+                    style="@style/SxsyHint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="下载文件将存放于系统 Download/目录中。"
-                    android:textColor="#64748B"
-                    android:textSize="12sp" />
+                    android:text="下载文件将存放于系统 Download/ 目录中" />
 
                 <TextView
+                    style="@style/SxsySectionTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:text="自定义脚本（JS）"
-                    android:textColor="#1E293B"
-                    android:textStyle="bold"
-                    android:textSize="14sp"
-                    android:textAllCaps="true"
-                    android:letterSpacing="0.05"
-                    android:layout_marginBottom="8dp"/>
+                    android:layout_marginTop="18dp"
+                    android:layout_marginBottom="10dp"
+                    android:text="自定义脚本（JS）" />
 
-                <com.google.android.material.textfield.TextInputLayout
+                <EditText
+                    android:id="@+id/etCustomJs"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:hintEnabled="false">
-
-                    <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/etCustomJs"
-                        android:layout_width="match_parent"
-                        android:layout_height="180dp"
-                        android:background="#FFFFFF"
-                        android:fontFamily="monospace"
-                        android:gravity="top|start"
-                        android:hint="在此粘贴 JavaScript 脚本，网页加载后自动执行"
-                        android:padding="12dp"
-                        android:scrollbars="vertical"
-                        android:scrollHorizontally="false"
-                        android:textColor="#1E293B"
-                        android:textSize="14sp" />
-                </com.google.android.material.textfield.TextInputLayout>
+                    android:layout_height="170dp"
+                    android:background="@drawable/bg_input"
+                    android:fontFamily="monospace"
+                    android:gravity="top|start"
+                    android:hint="在此粘贴 JavaScript 脚本，网页加载后自动执行"
+                    android:inputType="textMultiLine"
+                    android:padding="12dp"
+                    android:scrollbars="vertical"
+                    android:textColor="@color/text_strong"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="13sp" />
 
                 <TextView
+                    style="@style/SxsyHint"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="在内置脚本之后执行；可访问 DiscuzApp 桥。留空则不注入。"
-                    android:textColor="#64748B"
-                    android:textSize="12sp" />
+                    android:text="在内置脚本之后执行；可访问 DiscuzApp 桥。留空则不注入" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -182,142 +150,52 @@
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnImportScript"
+                        style="@style/SxsyButton.Outlined"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="导入本地脚本"
-                        app:strokeColor="#E2E8F0"
-                        style="@style/Widget.MaterialComponents.Button.OutlinedButton" />
+                        android:text="导入本地脚本" />
 
                     <Space
-                        android:layout_width="12dp"
+                        android:layout_width="10dp"
                         android:layout_height="1dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnClearScript"
+                        style="@style/SxsyButton.Outlined"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:text="清空脚本"
-                        app:strokeColor="#E2E8F0"
-                        style="@style/Widget.MaterialComponents.Button.OutlinedButton" />
+                        android:text="清空脚本" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <!-- 更多设置 -->
         <com.google.android.material.card.MaterialCardView
+            style="@style/SxsyCard"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardCornerRadius="12dp"
-            app:cardElevation="0dp"
-            app:strokeColor="#E2E8F0"
-            app:strokeWidth="1dp">
+            android:layout_height="wrap_content">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="16dp">
+                android:padding="18dp">
 
                 <TextView
+                    style="@style/SxsySectionTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="浏览数据"
-                    android:textColor="#1E293B"
-                    android:textStyle="bold"
-                    android:textSize="14sp"
-                    android:textAllCaps="true"
-                    android:letterSpacing="0.05"
-                    android:layout_marginBottom="8dp"/>
-
-                <LinearLayout
-                    android:id="@+id/retentionRow"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:paddingTop="12dp"
-                    android:paddingBottom="12dp"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:background="?attr/selectableItemBackground">
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="历史记录保留时长"
-                        android:textColor="#1E293B"
-                        android:textSize="16sp" />
-
-                    <TextView
-                        android:id="@+id/tvRetention"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="不自动删除"
-                        android:textColor="#64748B"
-                        android:textSize="14sp" />
-                </LinearLayout>
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="8dp"
-                    android:text="超过时长的历史记录将自动删除"
-                    android:textColor="#64748B"
-                    android:textSize="12sp" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnClearCache"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="清除缓存与浏览数据"
-                    app:strokeColor="#E2E8F0"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="清空网页缓存、Cookie 与登录状态（不影响已下载的文件）"
-                    android:textColor="#64748B"
-                    android:textSize="12sp" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="16dp"
-            app:cardCornerRadius="12dp"
-            app:cardElevation="0dp"
-            app:strokeColor="#E2E8F0"
-            app:strokeWidth="1dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="4dp"
-                    android:text="更多设置"
-                    android:textColor="#1E293B"
-                    android:textStyle="bold"
-                    android:textSize="14sp"
-                    android:textAllCaps="true"
-                    android:letterSpacing="0.05" />
+                    android:layout_marginBottom="6dp"
+                    android:text="更多设置" />
 
                 <CheckBox
                     android:id="@+id/cbNoImage"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="无图模式（不加载网页图片，省流量）"
-                    android:textColor="#1E293B"
+                    android:textColor="@color/text"
                     android:textSize="14sp" />
 
                 <CheckBox
@@ -325,8 +203,15 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="深色模式（网页内容深色）"
-                    android:textColor="#1E293B"
+                    android:textColor="@color/text"
                     android:textSize="14sp" />
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="6dp"
+                    android:layout_marginBottom="2dp"
+                    android:background="@color/border" />
 
                 <LinearLayout
                     android:id="@+id/lockRow"
@@ -337,25 +222,38 @@
                     android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingTop="12dp"
-                    android:paddingBottom="12dp">
+                    android:paddingTop="13dp"
+                    android:paddingBottom="13dp">
 
                     <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="应用锁（PIN）"
-                        android:textColor="#1E293B"
-                        android:textSize="16sp" />
+                        android:textColor="@color/text"
+                        android:textSize="15sp" />
 
                     <TextView
                         android:id="@+id/tvLock"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="未开启"
-                        android:textColor="#64748B"
-                        android:textSize="14sp" />
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="6dp"
+                        android:text="›"
+                        android:textColor="@color/text_muted"
+                        android:textSize="18sp" />
                 </LinearLayout>
+
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:background="@color/border" />
 
                 <LinearLayout
                     android:id="@+id/proxyRow"
@@ -366,67 +264,152 @@
                     android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingTop="12dp"
-                    android:paddingBottom="12dp">
+                    android:paddingTop="13dp"
+                    android:paddingBottom="13dp">
 
                     <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="应用内 HTTP 代理"
-                        android:textColor="#1E293B"
-                        android:textSize="16sp" />
+                        android:textColor="@color/text"
+                        android:textSize="15sp" />
 
                     <TextView
                         android:id="@+id/tvProxy"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="未设置"
-                        android:textColor="#64748B"
-                        android:textSize="14sp" />
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="6dp"
+                        android:text="›"
+                        android:textColor="@color/text_muted"
+                        android:textSize="18sp" />
                 </LinearLayout>
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnCheckUpdate"
+                    style="@style/SxsyButton.Outlined"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:text="检查更新"
-                    app:strokeColor="#E2E8F0"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton" />
+                    android:layout_marginTop="6dp"
+                    android:text="检查更新" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnExportLog"
+                    style="@style/SxsyButton.Outlined"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="导出诊断日志" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- 浏览数据 -->
+        <com.google.android.material.card.MaterialCardView
+            style="@style/SxsyCard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="18dp">
+
+                <TextView
+                    style="@style/SxsySectionTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="4dp"
+                    android:text="浏览数据" />
+
+                <LinearLayout
+                    android:id="@+id/retentionRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingTop="11dp"
+                    android:paddingBottom="11dp">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="历史记录保留时长"
+                        android:textColor="@color/text"
+                        android:textSize="15sp" />
+
+                    <TextView
+                        android:id="@+id/tvRetention"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="不自动删除"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="6dp"
+                        android:text="›"
+                        android:textColor="@color/text_muted"
+                        android:textSize="18sp" />
+                </LinearLayout>
+
+                <TextView
+                    style="@style/SxsyHint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="10dp"
+                    android:text="超过时长的历史记录将自动删除" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnClearCache"
+                    style="@style/SxsyButton.Outlined"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="清除缓存与浏览数据" />
+
+                <TextView
+                    style="@style/SxsyHint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="导出诊断日志"
-                    app:strokeColor="#E2E8F0"
-                    style="@style/Widget.MaterialComponents.Button.OutlinedButton" />
+                    android:text="清空网页缓存、Cookie 与登录状态（不影响已下载的文件）" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginTop="4dp"
             android:orientation="horizontal">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnReset"
+                style="@style/SxsyButton.Outlined"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:text="重置"
-                app:strokeColor="#E2E8F0"
-                style="@style/Widget.MaterialComponents.Button.OutlinedButton" />
+                android:text="重置" />
 
             <Space
-                android:layout_width="16dp"
+                android:layout_width="12dp"
                 android:layout_height="1dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSave"
+                style="@style/SxsyButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="2"

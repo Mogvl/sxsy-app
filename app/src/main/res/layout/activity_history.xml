@@ -2,8 +2,8 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="#FFFFFF">
+    android:background="@drawable/bg_app_gradient"
+    android:orientation="vertical">
 
     <EditText
         android:id="@+id/searchInput"
@@ -15,17 +15,18 @@
         android:background="@drawable/search_bg"
         android:drawableStart="@android:drawable/ic_menu_search"
         android:drawablePadding="8dp"
+        android:drawableTint="@color/text_muted"
         android:hint="搜索浏览记录"
         android:imeOptions="actionSearch"
         android:inputType="text"
         android:maxLines="1"
-        android:paddingStart="12dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="8dp"
+        android:paddingStart="14dp"
+        android:paddingTop="11dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="11dp"
         android:singleLine="true"
-        android:textColor="#1E293B"
-        android:textColorHint="#94A3B8"
+        android:textColor="@color/text_strong"
+        android:textColorHint="@color/text_muted"
         android:textSize="15sp" />
 
     <LinearLayout
@@ -33,18 +34,19 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:visibility="gone"
+        android:orientation="horizontal"
         android:paddingStart="12dp"
         android:paddingTop="6dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="6dp">
+        android:paddingEnd="12dp"
+        android:paddingBottom="6dp"
+        android:visibility="gone">
 
         <CheckBox
             android:id="@+id/checkAll"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="全选"
-            android:textColor="#212121" />
+            android:textColor="@color/text" />
 
         <TextView
             android:id="@+id/selectedCount"
@@ -53,30 +55,41 @@
             android:layout_weight="1"
             android:paddingStart="8dp"
             android:text="已选 0 项"
-            android:textColor="#555555"
+            android:textColor="@color/text_secondary"
             android:textSize="13sp" />
 
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnDeleteSelected"
+            style="@style/SxsyButton.Outlined"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:enabled="false"
+            android:minHeight="0dp"
+            android:minWidth="0dp"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
             android:text="删除选中"
-            android:textColor="#B00020" />
+            android:textColor="@color/danger" />
     </LinearLayout>
 
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
+
         <ListView
             android:id="@+id/listView"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#FFFFFF"
-            android:choiceMode="multipleChoice"
-            android:divider="#DDDDDD"
-            android:dividerHeight="1dp" />
+            android:background="@android:color/transparent"
+            android:clipToPadding="false"
+            android:divider="@android:color/transparent"
+            android:dividerHeight="10dp"
+            android:paddingStart="12dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="16dp"
+            android:scrollbars="none" />
 
         <TextView
             android:id="@+id/emptyView"
@@ -84,7 +97,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="center"
             android:text="暂无浏览记录"
-            android:textColor="#212121"
+            android:textColor="@color/text_muted"
             android:textSize="15sp"
             android:visibility="gone" />
     </FrameLayout>

@@ -2,8 +2,8 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:background="#FFFFFF">
+    android:background="@drawable/bg_app_gradient"
+    android:orientation="vertical">
 
     <EditText
         android:id="@+id/searchInput"
@@ -15,45 +15,43 @@
         android:background="@drawable/search_bg"
         android:drawableStart="@android:drawable/ic_menu_search"
         android:drawablePadding="8dp"
+        android:drawableTint="@color/text_muted"
         android:hint="搜索已下载文件"
         android:imeOptions="actionSearch"
         android:inputType="text"
         android:maxLines="1"
-        android:paddingStart="12dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="12dp"
-        android:paddingBottom="8dp"
+        android:paddingStart="14dp"
+        android:paddingTop="11dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="11dp"
         android:singleLine="true"
-        android:textColor="#1E293B"
-        android:textColorHint="#94A3B8"
+        android:textColor="@color/text_strong"
+        android:textColorHint="@color/text_muted"
         android:textSize="15sp" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="12dp"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="10dp"
         android:layout_marginEnd="12dp"
         android:orientation="horizontal">
 
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnOpenDir"
+            style="@style/SxsyButton.Outlined"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="#F1F5F9"
-            android:text="打开下载目录"
-            android:textColor="#1E293B"
-            android:textSize="15sp" />
+            android:text="打开下载目录" />
 
-        <Button
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnRestoreRecords"
+            style="@style/SxsyButton.Outlined"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:background="#F1F5F9"
-            android:textColor="#1E293B"
-            android:textSize="15sp"
+            android:text="恢复记录"
             android:visibility="gone" />
     </LinearLayout>
 
@@ -62,11 +60,11 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:visibility="gone"
         android:paddingStart="12dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="8dp"
-        android:paddingBottom="6dp">
+        android:paddingTop="8dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="2dp"
+        android:visibility="gone">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -79,7 +77,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="全选"
-                android:textColor="#212121" />
+                android:textColor="@color/text" />
 
             <TextView
                 android:id="@+id/selectedCount"
@@ -88,61 +86,73 @@
                 android:layout_weight="1"
                 android:paddingStart="8dp"
                 android:text="已选 0 项"
-                android:textColor="#555555"
+                android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnMergeTxt"
+                style="@style/SxsyButton.Outlined"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:enabled="false"
+                android:minHeight="0dp"
                 android:minWidth="0dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
                 android:text="合并TXT" />
 
-            <Button
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnDeleteSelected"
+                style="@style/SxsyButton.Outlined"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
                 android:enabled="false"
+                android:minHeight="0dp"
                 android:minWidth="0dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="12dp"
                 android:text="移除记录"
-                android:textColor="#B00020" />
+                android:textColor="@color/danger" />
         </LinearLayout>
 
         <CheckBox
             android:id="@+id/chkDeleteLocal"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
+            android:layout_marginStart="2dp"
             android:text="同时删除本地文件（默认只清列表记录）"
-            android:textColor="#212121"
-            android:textSize="14sp" />
+            android:textColor="@color/text"
+            android:textSize="13sp" />
     </LinearLayout>
 
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
+
         <ListView
             android:id="@+id/listView"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#FFFFFF"
-            android:choiceMode="multipleChoice"
-            android:divider="#DDDDDD"
-            android:dividerHeight="1dp" />
+            android:background="@android:color/transparent"
+            android:clipToPadding="false"
+            android:divider="@android:color/transparent"
+            android:dividerHeight="10dp"
+            android:paddingStart="12dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="16dp"
+            android:scrollbars="none" />
 
         <TextView
             android:id="@+id/emptyView"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_gravity="center"
+            android:gravity="center"
             android:text="暂无下载文件"
-            android:textColor="#212121"
+            android:textColor="@color/text_muted"
             android:textSize="15sp"
             android:visibility="gone" />
     </FrameLayout>

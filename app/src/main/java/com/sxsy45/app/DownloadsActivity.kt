@@ -227,7 +227,7 @@ class DownloadsActivity : AppCompatActivity() {
                 val row = convertView ?: layoutInflater.inflate(R.layout.item_download, parent, false)
                 val item = getItem(position)!!
                 row.findViewById<CheckBox>(R.id.itemCheck).visibility = if (selectionMode) View.VISIBLE else View.GONE
-                row.setBackgroundColor(if (selected.contains(keyOf(item))) 0xFFE3F2FD.toInt() else Color.WHITE)
+                row.setBackgroundResource(if (selected.contains(keyOf(item))) R.drawable.bg_list_item_selected else R.drawable.bg_list_item)
                 row.findViewById<CheckBox>(R.id.itemCheck).apply {
                     setOnCheckedChangeListener(null)
                     isChecked = selected.contains(keyOf(item))

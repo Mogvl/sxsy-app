@@ -134,7 +134,7 @@ class HistoryActivity : AppCompatActivity() {
                 val item = getItem(position)!!
                 val check = row.findViewById<CheckBox>(R.id.itemCheck)
                 check.visibility = if (selectionMode) View.VISIBLE else View.GONE
-                row.setBackgroundColor(if (selected.contains(item.url)) 0xFFE3F2FD.toInt() else Color.WHITE)
+                row.setBackgroundResource(if (selected.contains(item.url)) R.drawable.bg_list_item_selected else R.drawable.bg_list_item)
                 check.setOnCheckedChangeListener(null)
                 check.isChecked = selected.contains(item.url)
                 check.setOnCheckedChangeListener { _, checked ->
