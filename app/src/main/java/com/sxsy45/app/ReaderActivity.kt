@@ -464,7 +464,10 @@ class ReaderActivity : AppCompatActivity() {
                     val dx = kotlin.math.abs(event.x - downX)
                     val dy = kotlin.math.abs(event.y - downY)
                     val slop = 24f // 点击滑动容差（px），小于此视为单击而非滑动
-                    if (dx < slop && dy < slop && System.currentTimeMillis() - downTime < 300) {
+                    // 上下滚动模式只有点击屏幕中间 1/3 区域才呼出/隐藏菜单，左右两侧不响应，避免误触打断阅读
+                    val w = scrollView.width.coerceAtLeast(1)
+                    val inCenter = event.x >= w / 3f && event.x <= w * 2f / 3f
+                    if (inCenter && dx < slop && dy < slop && System.currentTimeMillis() - downTime < 300) {
                         toggleBottomBar()
                     }
                 }
@@ -555,14 +558,13 @@ class ReaderActivity : AppCompatActivity() {
         }.also { it.start() }
     }
 
+    /** 点屏幕中间 1/3：只显示/隐藏底部导航（目录/夜间/设置/听书）+ 顶栏；设置面板需再点「设置」才展开 */
     private fun toggleBottomBar() {
         bottomBarVisible = !bottomBarVisible
         bottomBar.visibility = if (bottomBarVisible) View.VISIBLE else View.GONE
         topBar.visibility = if (bottomBarVisible) View.VISIBLE else View.GONE
-        if (bottomBarVisible) {
-            settingsPanel.visibility = View.VISIBLE
-            settingsScroll.visibility = View.VISIBLE
-        }
+        settingsPanel.visibility = View.GONE
+        settingsScroll.visibility = View.GONE
         refreshPanelUi()
     }
 
