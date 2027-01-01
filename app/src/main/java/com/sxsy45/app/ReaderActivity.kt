@@ -1,14 +1,25 @@
 package com.sxsy45.app
 
+import android.animation.ValueAnimator
+import android.app.Dialog
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -17,10 +28,18 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.text.Editable
 import android.text.SpannableStringBuilder
+import android.text.TextWatcher
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -28,18 +47,25 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.PopupMenu
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.Reader
 import java.nio.ByteBuffer
+import java.nio.CharBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
@@ -81,7 +107,9 @@ class ReaderActivity : AppCompatActivity() {
         private const val MAX_WINDOW_PAGES = 20
 
         private const val PAGE_PADDING_DP = 18
-        private const val AUTO_PAGE_INTERVAL_MS = 20000L
+        private const val CUSTOM_THEME_INDEX = 100
+        private val AUTO_PAGE_INTERVALS = longArrayOf(30000L, 20000L, 12000L)
+        private val AUTO_SCROLL_STEPS = floatArrayOf(0.20f, 0.35f, 0.60f)
     }
 
     private data class Theme(val name: String, val bg: Int, val text: Int, val isDark: Boolean = false)
@@ -102,17 +130,24 @@ class ReaderActivity : AppCompatActivity() {
     private data class ScanResult(
         val totalChars: Long,
         val pageStarts: List<Long>,
-        val chapters: List<Chapter>
+        val chapters: List<Chapter>,
+        val checkpointChars: LongArray,
+        val checkpointBytes: LongArray
     )
 
-    /** 分页源：持有缓存文件、编码、总字符数、每页起始偏移（章节对齐分页）、章节目录 */
+    /** 分页源：持有文件、编码、总字符数、每页起始偏移（章节对齐分页）、章节目录、字节检查点索引 */
     private data class ReaderSource(
         val file: File,
         val charset: Charset,
         val totalChars: Long,
         val pageStarts: List<Long>,
-        val chapters: List<Chapter>
+        val chapters: List<Chapter>,
+        val checkpointChars: LongArray,
+        val checkpointBytes: LongArray,
+        val ownsFile: Boolean
     )
+
+    private data class SearchHit(val offset: Long, val snippet: String)
 
     private sealed class LoadResult {
         data class Success(val source: ReaderSource) : LoadResult()
@@ -176,6 +211,7 @@ class ReaderActivity : AppCompatActivity() {
     private lateinit var btnReaderComment: ImageView
     private lateinit var btnReaderSearch: ImageView
     private lateinit var btnReaderMore: ImageView
+    private lateinit var readerProgress: ProgressBar
 
     // 设置面板
     private lateinit var settingsScroll: ScrollView
@@ -229,6 +265,12 @@ class ReaderActivity : AppCompatActivity() {
     private var ttsReady = false
     private var ttsPendingText: String? = null
     private var ttsSpeaking = false
+    private var ttsLastSpoken: String = ""
+    private var ttsRate = 1.0f
+    private var ttsWakeLock: PowerManager.WakeLock? = null
+    private val ttsHandler = Handler(Looper.getMainLooper())
+    private var ttsReceiver: BroadcastReceiver? = null
+    private val ttsRates = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
     private var bookName: String = "阅读器"
     private var pageLabel = ""
 
@@ -266,6 +308,50 @@ class ReaderActivity : AppCompatActivity() {
     private var lastLightThemeIndex = 0
     private var bottomBarVisible = false
 
+    // —— 阅读扩展设置 ——
+    private var brightness = 0.8f
+    private var keepScreenOn = true
+    private var fullscreen = false
+    private var autoReadSpeed = 1
+    private var autoReadPausedUntil = 0L
+    private var volumeKeys = true
+    private var tapMode = "default"
+    private var customBgColor: Int = -1
+    private var bgImageUri = ""
+    private var bgImageDrawable: Drawable? = null
+    private var bgImageForUri = ""
+    private var bgImageLoading = false
+    private var customFontPath = ""
+    private var customFontName = ""
+    private var customTypeface: Typeface? = null
+    private var highlightKeyword: String? = null
+    @Volatile private var paginationSeq = 0L
+    private var paginationLoading = false
+    private var activeCurlAnim: ValueAnimator? = null
+    private var pendingJumpOffset: Int? = null
+    private var pendingSubFraction: Float = -1f
+    private val autoReadSpeedNames = listOf("慢", "中", "快")
+
+    // 选择背景图片 / 导入字体
+    private val pickBgImage = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: Exception) {
+        }
+        bgImageUri = uri.toString()
+        Prefs.setReaderBgImage(this, bgImageUri)
+        bgPattern = 0
+        Prefs.setReaderBgPattern(this, 0)
+        bgImageDrawable = null
+        bgImageForUri = ""
+        applyTheme()
+        Toast.makeText(this, "已设置自定义背景图片", Toast.LENGTH_SHORT).show()
+    }
+    private val pickFontFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) importFont(uri)
+    }
+
     // —— 自动阅读 / 搜索 ——
     private var autoRead = false
     private var autoScrollAcc = 0f
@@ -274,8 +360,12 @@ class ReaderActivity : AppCompatActivity() {
     private val autoReadRunnable = object : Runnable {
         override fun run() {
             if (!autoRead || isActivityDead()) return
+            if (SystemClock.uptimeMillis() < autoReadPausedUntil) {
+                autoReadHandler.postDelayed(this, 250)
+                return
+            }
             if (isPageMode()) {
-                if (!pageAnimating && !windowLoading) {
+                if (!pageAnimating && !windowLoading && !paginationLoading) {
                     val pageCnt = (pagedStarts.size - 1).coerceAtLeast(0)
                     if (pageIdx + 1 < pageCnt || winEnd + 1 <= pageCount) {
                         nextPage()
@@ -284,7 +374,7 @@ class ReaderActivity : AppCompatActivity() {
                         return
                     }
                 }
-                autoReadHandler.postDelayed(this, AUTO_PAGE_INTERVAL_MS)
+                autoReadHandler.postDelayed(this, AUTO_PAGE_INTERVALS[autoReadSpeed.coerceIn(0, 2)])
             } else {
                 if (windowLoading) {
                     autoReadHandler.postDelayed(this, 100)
@@ -300,7 +390,7 @@ class ReaderActivity : AppCompatActivity() {
                     }
                     return
                 }
-                autoScrollAcc += 0.35f * resources.displayMetrics.density
+                autoScrollAcc += AUTO_SCROLL_STEPS[autoReadSpeed.coerceIn(0, 2)] * resources.displayMetrics.density
                 val step = autoScrollAcc.toInt()
                 if (step > 0) {
                     autoScrollAcc -= step
@@ -345,6 +435,7 @@ class ReaderActivity : AppCompatActivity() {
         btnReaderComment = findViewById(R.id.btnReaderComment)
         btnReaderSearch = findViewById(R.id.btnReaderSearch)
         btnReaderMore = findViewById(R.id.btnReaderMore)
+        readerProgress = findViewById(R.id.readerProgress)
         settingsScroll = findViewById(R.id.settingsScroll)
         settingsPanel = findViewById(R.id.settingsPanel)
         tvLabelBright = findViewById(R.id.tvLabelBright)
@@ -390,15 +481,42 @@ class ReaderActivity : AppCompatActivity() {
         pillViews.addAll(listOf(btnFontMinus, btnFontPlus, btnFontFamily, btnMore))
 
         bookName = intent.getStringExtra(EXTRA_NAME) ?: "阅读器"
-        currentThemeIndex = Prefs.getReaderTheme(this).coerceIn(0, themes.size - 1)
-        if (!themes[currentThemeIndex].isDark) lastLightThemeIndex = currentThemeIndex
+        customBgColor = parseHexColor(Prefs.getReaderCustomBg(this)) ?: -1
+        currentThemeIndex = Prefs.getReaderTheme(this).let { idx ->
+            if (idx == CUSTOM_THEME_INDEX) {
+                if (customBgColor == -1) 0 else CUSTOM_THEME_INDEX
+            } else {
+                idx.coerceIn(0, themes.size - 1)
+            }
+        }
+        if (currentThemeIndex != CUSTOM_THEME_INDEX && !currentTheme().isDark) {
+            lastLightThemeIndex = currentThemeIndex
+        }
         textSize = Prefs.getReaderFontSize(this).coerceIn(MIN_TEXT_SIZE, MAX_TEXT_SIZE)
         lineSpacing = Prefs.getReaderLineSpacing(this).coerceIn(MIN_LINE_SPACING, MAX_LINE_SPACING)
         paraSpacing = Prefs.getReaderParaSpacing(this)
         indentEnabled = Prefs.isReaderIndent(this)
-        fontKey = Prefs.getReaderFont(this).let { if (it in fontKeys) it else "default" }
+        fontKey = Prefs.getReaderFont(this).let { if (it in fontKeys || it == "custom") it else "default" }
+        customFontPath = Prefs.getReaderFontFile(this)
+        customFontName = Prefs.getReaderFontName(this)
+        if (customFontPath.isNotEmpty()) {
+            customTypeface = try {
+                Typeface.createFromFile(customFontPath)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        if (fontKey == "custom" && customTypeface == null) fontKey = "default"
         eyeCare = Prefs.isReaderEyeCare(this)
         bgPattern = Prefs.getReaderBgPattern(this)
+        bgImageUri = Prefs.getReaderBgImage(this)
+        brightness = Prefs.getReaderBrightness(this)
+        keepScreenOn = Prefs.isReaderKeepScreenOn(this)
+        fullscreen = Prefs.isReaderFullscreen(this)
+        autoReadSpeed = Prefs.getReaderAutoSpeed(this)
+        volumeKeys = Prefs.isReaderVolumeKeys(this)
+        tapMode = Prefs.getReaderTapMode(this).let { if (it == "reverse" || it == "off") it else "default" }
+        ttsRate = Prefs.getReaderTtsRate(this)
         pageMode = Prefs.getReaderPageMode(this).let { m ->
             if (pageModeDefs.any { it.first == m }) m else "cover"
         }
@@ -408,11 +526,12 @@ class ReaderActivity : AppCompatActivity() {
         }
         setupSettingsPanel()
         updateShelfButton()
-        val curBright = window.attributes.screenBrightness
-        if (curBright in 0f..1f) brightSeek.progress = (curBright * 100).toInt().coerceIn(0, 100)
+        brightSeek.progress = (brightness * 100).toInt().coerceIn(0, 100)
+        setScreenBrightness(brightness)
         applyTheme()
         applyTextStyle(false)
         cleanupReaderCache()
+        registerTtsReceiver()
 
         btnReaderBack.setOnClickListener { finish() }
         btnShelf.setOnClickListener { toggleShelf() }
@@ -459,6 +578,7 @@ class ReaderActivity : AppCompatActivity() {
                     downX = event.x
                     downY = event.y
                     downTime = System.currentTimeMillis()
+                    if (autoRead) autoReadPausedUntil = SystemClock.uptimeMillis() + 5000L
                 }
                 android.view.MotionEvent.ACTION_UP -> {
                     val dx = kotlin.math.abs(event.x - downX)
@@ -488,6 +608,7 @@ class ReaderActivity : AppCompatActivity() {
                     pDownX = event.x
                     pDownY = event.y
                     pDownTime = System.currentTimeMillis()
+                    if (autoRead) autoReadPausedUntil = SystemClock.uptimeMillis() + 5000L
                     true
                 }
                 android.view.MotionEvent.ACTION_UP -> {
@@ -500,8 +621,16 @@ class ReaderActivity : AppCompatActivity() {
                     } else if (kotlin.math.abs(dx) < 14f * density && kotlin.math.abs(dy) < 14f * density &&
                         System.currentTimeMillis() - pDownTime < 350) {
                         when {
-                            event.x < w / 3f -> prevPage()
-                            event.x > w * 2f / 3f -> nextPage()
+                            event.x < w / 3f -> when (tapMode) {
+                                "reverse" -> nextPage()
+                                "off" -> Unit
+                                else -> prevPage()
+                            }
+                            event.x > w * 2f / 3f -> when (tapMode) {
+                                "reverse" -> prevPage()
+                                "off" -> Unit
+                                else -> nextPage()
+                            }
                             else -> toggleBottomBar()
                         }
                     }
@@ -549,8 +678,12 @@ class ReaderActivity : AppCompatActivity() {
                         val saved = Prefs.getReaderPosition(
                             this, intent.getStringExtra(EXTRA_NAME) ?: ""
                         )
+                        val savedFrac = Prefs.getReaderSubPosition(
+                            this, intent.getStringExtra(EXTRA_NAME) ?: ""
+                        )
                         val startPage = if (saved in 0 until pageCount) saved else 0
                         currentPageIndex = startPage
+                        pendingSubFraction = if (savedFrac in 0f..1f) savedFrac else -1f
                         openWindow(startPage, scrollToBottom = false, chapterTitle = null)
                     }
                 }
@@ -563,6 +696,7 @@ class ReaderActivity : AppCompatActivity() {
         bottomBarVisible = !bottomBarVisible
         bottomBar.visibility = if (bottomBarVisible) View.VISIBLE else View.GONE
         topBar.visibility = if (bottomBarVisible) View.VISIBLE else View.GONE
+        readerProgress.visibility = if (bottomBarVisible) View.VISIBLE else View.GONE
         settingsPanel.visibility = View.GONE
         settingsScroll.visibility = View.GONE
         refreshPanelUi()
@@ -609,9 +743,31 @@ class ReaderActivity : AppCompatActivity() {
     // ---------------- 读取：缓存 + 编码检测 + 扫描 ----------------
 
     private fun prepareSource(uriString: String?, filePath: String?): LoadResult {
-        val temp = File(cacheDir, "reader_${System.nanoTime()}.cache")
+        var temp: File? = null
         var keep = false
         try {
+            // 本地文件直接读取，不再整本复制到缓存：大文件打开更快，也不占双份空间
+            if (uriString.isNullOrBlank() && !filePath.isNullOrBlank()) {
+                val source = File(filePath)
+                if (!source.isFile || !source.canRead()) {
+                    return LoadResult.Failure("文件不存在或无法访问")
+                }
+                if (source.length() > MAX_SOURCE_BYTES) {
+                    throw TextTooLargeException(MAX_SOURCE_BYTES)
+                }
+                if (source.length() == 0L) {
+                    return LoadResult.Failure("文件为空，无法打开")
+                }
+                val charset = detectCharset(source).charset
+                val scan = scanSource(source, charset)
+                keep = true
+                return LoadResult.Success(
+                    ReaderSource(
+                        source, charset, scan.totalChars, scan.pageStarts, scan.chapters,
+                        scan.checkpointChars, scan.checkpointBytes, ownsFile = false
+                    )
+                )
+            }
             val input = when {
                 !uriString.isNullOrBlank() -> {
                     val parsed = try {
@@ -622,35 +778,31 @@ class ReaderActivity : AppCompatActivity() {
                     contentResolver.openInputStream(parsed)
                         ?: return LoadResult.Failure("文件不存在或无法访问")
                 }
-                !filePath.isNullOrBlank() -> {
-                    val source = File(filePath)
-                    if (!source.isFile || !source.canRead()) {
-                        return LoadResult.Failure("文件不存在或无法访问")
-                    }
-                    if (source.length() > MAX_SOURCE_BYTES) {
-                        throw TextTooLargeException(MAX_SOURCE_BYTES)
-                    }
-                    FileInputStream(source)
-                }
                 else -> return LoadResult.Failure("文件地址无效")
             }
 
-            input.use { copyToCache(it, temp) }
-            if (!temp.isFile || temp.length() == 0L) {
+            val cache = File(cacheDir, "reader_${System.nanoTime()}.cache")
+            temp = cache
+            input.use { copyToCache(it, cache) }
+            if (!cache.isFile || cache.length() == 0L) {
                 return LoadResult.Failure("文件为空，无法打开")
             }
-            if (temp.length() > MAX_SOURCE_BYTES) {
+            if (cache.length() > MAX_SOURCE_BYTES) {
                 return LoadResult.Failure(
-                    "文件过大（${formatLimit(temp.length())}），当前最多支持约 ${formatLimit(MAX_SOURCE_BYTES)}"
+                    "文件过大（${formatLimit(cache.length())}），当前最多支持约 ${formatLimit(MAX_SOURCE_BYTES)}"
                 )
             }
 
-            val charset = detectCharset(temp).charset
-            val scan = scanSource(temp, charset)
+            val charset = detectCharset(cache).charset
+            val scan = scanSource(cache, charset)
 
             keep = true
-            val source = ReaderSource(temp, charset, scan.totalChars, scan.pageStarts, scan.chapters)
-            return LoadResult.Success(source)
+            return LoadResult.Success(
+                ReaderSource(
+                    cache, charset, scan.totalChars, scan.pageStarts, scan.chapters,
+                    scan.checkpointChars, scan.checkpointBytes, ownsFile = true
+                )
+            )
         } catch (e: TextTooLargeException) {
             return LoadResult.Failure(
                 "文件过大，当前最多支持约 ${formatLimit(e.limitBytes)}，请分卷后再打开"
@@ -662,7 +814,7 @@ class ReaderActivity : AppCompatActivity() {
         } catch (_: Throwable) {
             return LoadResult.Failure("无法读取文件，请确认文件没有损坏")
         } finally {
-            if (!keep) temp.delete()
+            if (!keep) temp?.delete()
         }
     }
 
@@ -717,29 +869,61 @@ class ReaderActivity : AppCompatActivity() {
             lineBuf.setLength(0)
         }
 
-        InputStreamReader(FileInputStream(file), charset).use { reader ->
-            val cbuf = CharArray(8192)
-            while (true) {
-                val n = reader.read(cbuf)
-                if (n < 0) break
-                for (i in 0 until n) {
-                    val ch = cbuf[i]
-                    total++
-                    when (ch) {
-                        '\r' -> {
-                            processLine()
-                            sawCR = true
-                        }
-                        '\n' -> {
-                            if (!sawCR) processLine()
-                            lineStart = total
-                        }
-                        else -> {
-                            if (ch != '\uFEFF' && lineBuf.length < MAX_LINE_BUF) lineBuf.append(ch)
-                        }
-                    }
-                    sawCR = false
+        fun handleChar(ch: Char) {
+            total++
+            when (ch) {
+                '\r' -> {
+                    processLine()
+                    sawCR = true
                 }
+                '\n' -> {
+                    if (!sawCR) processLine()
+                    lineStart = total
+                }
+                else -> {
+                    if (ch != '\uFEFF' && lineBuf.length < MAX_LINE_BUF) lineBuf.append(ch)
+                }
+            }
+            sawCR = false
+        }
+        // 用 CharsetDecoder + FileChannel 逐块解码，同时记录「字符偏移 → 文件字节偏移」检查点，
+        // 之后 readPage 可以从最近的检查点开始读，避免每次都从文件头解码跳过
+        val cpsChars = ArrayList<Long>()
+        val cpsBytes = ArrayList<Long>()
+        val decoder = charset.newDecoder()
+            .onMalformedInput(CodingErrorAction.REPLACE)
+            .onUnmappableCharacter(CodingErrorAction.REPLACE)
+        FileInputStream(file).use { fis ->
+            val channel = fis.channel
+            val inBuf = ByteBuffer.allocate(64 * 1024)
+            inBuf.flip() // pos=0, limit=0：空缓冲区（否则 compact() 会把整个容量当成未读数据）
+            val outBuf = CharBuffer.allocate(64 * 1024)
+            var streamBase = 0L
+            var eof = false
+            while (!eof) {
+                inBuf.compact()
+                val r = channel.read(inBuf)
+                if (r < 0) eof = true
+                inBuf.flip()
+                if (cpsChars.isEmpty() || total > cpsChars[cpsChars.size - 1]) {
+                    cpsChars.add(total)
+                    cpsBytes.add(streamBase)
+                }
+                while (true) {
+                    outBuf.clear()
+                    val res = decoder.decode(inBuf, outBuf, eof)
+                    outBuf.flip()
+                    while (outBuf.hasRemaining()) handleChar(outBuf.get())
+                    if (res.isOverflow) continue
+                    if (eof) {
+                        outBuf.clear()
+                        decoder.flush(outBuf)
+                        outBuf.flip()
+                        while (outBuf.hasRemaining()) handleChar(outBuf.get())
+                    }
+                    break
+                }
+                streamBase += inBuf.position()
             }
         }
         if (lineBuf.isNotEmpty()) processLine()
@@ -805,7 +989,10 @@ class ReaderActivity : AppCompatActivity() {
             pageStarts.add(total)
             bodyTitles.forEachIndexed { j, t -> chapters.add(Chapter(t, j)) }
         }
-        return ScanResult(total, pageStarts, chapters)
+        return ScanResult(
+            total, pageStarts, chapters,
+            cpsChars.toLongArray(), cpsBytes.toLongArray()
+        )
     }
 
     private fun detectCharset(file: File): CharsetInfo {
@@ -872,23 +1059,49 @@ class ReaderActivity : AppCompatActivity() {
         val length = (endChar - startChar).toInt()
         if (length <= 0) return ""
         val cbuf = CharArray(length)
-        val reader = InputStreamReader(FileInputStream(source.file), source.charset)
-        try {
-            skipChars(reader, startChar)
-            var filled = 0
-            while (filled < length) {
-                val n = reader.read(cbuf, filled, length - filled)
-                if (n < 0) break
-                if (n == 0) {
-                    if (reader.read() < 0) break
-                    continue
-                }
-                filled += n
+        // 找最近的检查点，直接从对应字节偏移开始读
+        var cp = -1
+        var lo = 0
+        var hi = source.checkpointChars.size - 1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (source.checkpointChars[mid] <= startChar) {
+                cp = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
             }
-            if (filled == 0) return ""
-            return String(cbuf, 0, filled).removePrefix("\uFEFF")
+        }
+        val baseChar = if (cp >= 0) source.checkpointChars[cp] else 0L
+        val baseByte = if (cp >= 0) source.checkpointBytes[cp] else 0L
+        val fis = FileInputStream(source.file)
+        try {
+            if (baseByte > 0) {
+                try {
+                    fis.channel.position(baseByte)
+                } catch (_: Exception) {
+                }
+            }
+            val reader = InputStreamReader(fis, source.charset)
+            try {
+                skipChars(reader, startChar - baseChar)
+                var filled = 0
+                while (filled < length) {
+                    val n = reader.read(cbuf, filled, length - filled)
+                    if (n < 0) break
+                    if (n == 0) {
+                        if (reader.read() < 0) break
+                        continue
+                    }
+                    filled += n
+                }
+                if (filled == 0) return ""
+                return String(cbuf, 0, filled).removePrefix("\uFEFF")
+            } finally {
+                try { reader.close() } catch (_: Exception) {}
+            }
         } finally {
-            reader.close()
+            try { fis.close() } catch (_: Exception) {}
         }
     }
 
@@ -939,12 +1152,16 @@ class ReaderActivity : AppCompatActivity() {
                 winPageStarts.clear()
                 winPageStarts.addAll(starts)
                 val searchKw = pendingSearchKeyword
+                if (searchKw == null) highlightKeyword = null
+                val subFrac = pendingSubFraction
+                pendingSubFraction = -1f
+                val skipDefaultScroll = searchKw != null || subFrac >= 0f
                 if (isPageMode()) {
                     if (prevChapterTargetPage < 0) {
                         pendingPageTarget = when {
                             chapterTitle != null -> PageTarget.Title(chapterTitle)
                             scrollToBottom -> PageTarget.Bottom
-                            searchKw != null -> null
+                            skipDefaultScroll -> null
                             else -> PageTarget.Top
                         }
                     }
@@ -952,7 +1169,7 @@ class ReaderActivity : AppCompatActivity() {
                 } else {
                     renderWindow()
                     lastPageTime = System.currentTimeMillis()
-                    if (searchKw == null) {
+                    if (!skipDefaultScroll) {
                         if (chapterTitle != null) {
                             scrollView.post { scrollToChapterTitle(chapterTitle) }
                         } else if (scrollToBottom) {
@@ -964,12 +1181,19 @@ class ReaderActivity : AppCompatActivity() {
                 }
                 if (searchKw != null) {
                     pendingSearchKeyword = null
-                    val idx = renderedContent.toString().indexOf(searchKw, ignoreCase = true)
+                    val hintTitle = chapters.firstOrNull { it.pageIndex == center }?.title
+                    val hint = if (hintTitle != null) {
+                        windowChapterOffsets.firstOrNull { it.first == hintTitle }?.second ?: 0
+                    } else 0
+                    var idx = renderedContent.toString().indexOf(searchKw, hint, ignoreCase = true)
+                    if (idx < 0) idx = renderedContent.toString().indexOf(searchKw, ignoreCase = true)
                     if (idx >= 0) {
                         jumpToRenderedOffset(idx)
                     } else {
                         Toast.makeText(this, "已定位到匹配章节附近", Toast.LENGTH_SHORT).show()
                     }
+                } else if (subFrac >= 0f && renderedContent.isNotEmpty()) {
+                    jumpToRenderedOffset(offsetFromSubFraction(subFrac))
                 }
                 savePosition()
             }
@@ -1080,6 +1304,9 @@ class ReaderActivity : AppCompatActivity() {
             renderedContent = ""
             windowChapterOffsets = emptyList()
             if (isPageMode()) {
+                paginationSeq++
+                paginationLoading = false
+                pendingJumpOffset = null
                 pagedContent = ""
                 pagedStarts.clear()
                 showPageImmediate(0)
@@ -1090,6 +1317,8 @@ class ReaderActivity : AppCompatActivity() {
         }
         val rendered = addParagraphIndent(windowRaw.toString())
         windowChapterOffsets = rendered.chapterOffsets
+        val hl = highlightKeyword
+        if (hl != null && hl.isNotEmpty()) applySearchHighlight(rendered.content, hl)
         renderedContent = rendered.content
         if (isPageMode()) {
             setupPageModeContent(rendered.content)
@@ -1105,9 +1334,36 @@ class ReaderActivity : AppCompatActivity() {
     private fun frontTextView(): TextView = if (frontIsA) tvPageA else tvPageB
     private fun backTextView(): TextView = if (frontIsA) tvPageB else tvPageA
 
-    /** 当前屏幕显示的文字（滚动模式取 tvContent，翻页模式取当前页） */
-    private fun currentDisplayedText(): String =
-        (if (isPageMode()) frontTextView().text?.toString() else tvContent.text?.toString()).orEmpty()
+    /** 当前屏幕显示的文字（翻页模式取当前页；滚动模式取当前可见屏幕范围，供听书逐屏朗读） */
+    private fun currentDisplayedText(): String {
+        if (isPageMode()) return frontTextView().text?.toString().orEmpty()
+        val text = tvContent.text ?: return ""
+        val layout = tvContent.layout ?: return text.toString()
+        if (layout.lineCount <= 0) return text.toString()
+        val top = scrollView.scrollY.coerceIn(0, layout.height)
+        val bottom = (scrollView.scrollY + scrollView.height).coerceIn(0, layout.height)
+        val startLine = layout.getLineForVertical(top)
+        val endLine = layout.getLineForVertical(bottom)
+        val s = layout.getLineStart(startLine).coerceIn(0, text.length)
+        val e = layout.getLineEnd(endLine).coerceIn(s, text.length)
+        return text.subSequence(s, e).toString()
+    }
+
+    private fun applySearchHighlight(content: CharSequence, keyword: String) {
+        val sp = content as? android.text.Spannable ?: return
+        val text = content.toString()
+        val color = 0x66FFC107
+        var from = 0
+        while (true) {
+            val idx = text.indexOf(keyword, from, ignoreCase = true)
+            if (idx < 0) break
+            sp.setSpan(
+                android.text.style.BackgroundColorSpan(color), idx, idx + keyword.length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            from = idx + keyword.length
+        }
+    }
 
     private fun pageSlice(i: Int): CharSequence {
         if (pagedStarts.size < 2) return ""
@@ -1128,18 +1384,21 @@ class ReaderActivity : AppCompatActivity() {
         return lo.coerceIn(0, n - 1)
     }
 
-    /** 把渲染后的文本按可用宽高切成若干页，返回每页起始字符偏移（末项 = 总长）。 */
-    private fun paginateContent(text: CharSequence, widthPx: Int, heightPx: Int): MutableList<Int> {
+    /** 把渲染后的文本按可用宽高切成若干页，返回每页起始字符偏移（末项 = 总长）。可在后台线程执行 */
+    private fun paginateContent(
+        text: CharSequence,
+        paint: android.text.TextPaint,
+        spacing: Float,
+        widthPx: Int,
+        heightPx: Int,
+        seq: Long
+    ): MutableList<Int> {
         val starts = mutableListOf<Int>()
         if (text.isEmpty()) return starts
-        val paint = android.text.TextPaint()
-        paint.textSize = tvPageA.textSize
-        paint.typeface = tvPageA.typeface
-        paint.isAntiAlias = true
         val layout: android.text.StaticLayout = if (Build.VERSION.SDK_INT >= 23) {
             android.text.StaticLayout.Builder.obtain(text, 0, text.length, paint, widthPx)
                 .setAlignment(android.text.Layout.Alignment.ALIGN_NORMAL)
-                .setLineSpacing(0f, lineSpacing)
+                .setLineSpacing(0f, spacing)
                 .setIncludePad(false)
                 .setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE)
                 .setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE)
@@ -1147,7 +1406,7 @@ class ReaderActivity : AppCompatActivity() {
         } else {
             @Suppress("DEPRECATION")
             android.text.StaticLayout(
-                text, paint, widthPx, android.text.Layout.Alignment.ALIGN_NORMAL, lineSpacing, 0f, false
+                text, paint, widthPx, android.text.Layout.Alignment.ALIGN_NORMAL, spacing, 0f, false
             )
         }
         val count = layout.lineCount
@@ -1158,6 +1417,7 @@ class ReaderActivity : AppCompatActivity() {
         }
         var line = 0
         while (line < count) {
+            if (seq != paginationSeq) return starts // 已被更新的分页请求取代，提前结束
             starts.add(layout.getLineStart(line))
             val top = layout.getLineTop(line)
             var last = line
@@ -1169,7 +1429,6 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     private fun setupPageModeContent(content: CharSequence) {
-        pagedContent = content
         // 视图还没布局完成时等一次布局再分页
         if (pageContainer.width <= 0 || pageContainer.height <= 0) {
             pageContainer.post {
@@ -1180,36 +1439,61 @@ class ReaderActivity : AppCompatActivity() {
         val padPx = (PAGE_PADDING_DP * resources.displayMetrics.density).toInt()
         val w = (pageContainer.width - padPx * 2).coerceAtLeast(1)
         val h = (pageContainer.height - padPx * 2).coerceAtLeast(1)
-        pagedStarts.clear()
-        pagedStarts.addAll(paginateContent(content, w, h))
-        val pageCnt = (pagedStarts.size - 1).coerceAtLeast(0)
-        var target = 0
-        if (prevChapterTargetPage >= 0) {
-            val title = chapters.firstOrNull { it.pageIndex == prevChapterTargetPage }?.title
-            val off = title?.let { t -> windowChapterOffsets.firstOrNull { it.first == t }?.second }
-            prevChapterTargetPage = -1
-            pendingPageTarget = null
-            if (off != null && off > 0) {
-                var i = 0
-                while (i + 1 < pageCnt && pagedStarts[i + 1] < off) i++
-                target = i
-            } else {
-                target = (pageCnt - 1).coerceAtLeast(0)
-            }
-        } else {
-            when (val t = pendingPageTarget) {
-                is PageTarget.Title -> {
-                    val off = windowChapterOffsets.firstOrNull { it.first == t.title }?.second
-                        ?: content.indexOf(t.title)
-                    target = if (off >= 0) pageIndexForOffset(off) else 0
+        // 后台线程分页，避免大章节调字号/行距时卡主线程
+        val seq = ++paginationSeq
+        paginationLoading = true
+        pendingJumpOffset = null
+        val paint = android.text.TextPaint()
+        paint.textSize = textSize
+        paint.typeface = typefaceFor(fontKey)
+        paint.isAntiAlias = true
+        val spacing = lineSpacing
+        val snapshotPrev = prevChapterTargetPage
+        val snapshotPending = pendingPageTarget
+        val snapshotOffsets = windowChapterOffsets.toList()
+        Thread {
+            val starts = paginateContent(content, paint, spacing, w, h, seq)
+            runOnUiThread {
+                if (isActivityDead() || seq != paginationSeq || !isPageMode()) return@runOnUiThread
+                paginationLoading = false
+                pagedContent = content
+                pagedStarts.clear()
+                pagedStarts.addAll(starts)
+                val pageCnt = (pagedStarts.size - 1).coerceAtLeast(0)
+                var target = 0
+                if (snapshotPrev >= 0) {
+                    val title = chapters.firstOrNull { it.pageIndex == snapshotPrev }?.title
+                    val off = title?.let { t -> snapshotOffsets.firstOrNull { it.first == t }?.second }
+                    prevChapterTargetPage = -1
+                    pendingPageTarget = null
+                    if (off != null && off > 0) {
+                        var i = 0
+                        while (i + 1 < pageCnt && pagedStarts[i + 1] < off) i++
+                        target = i
+                    } else {
+                        target = (pageCnt - 1).coerceAtLeast(0)
+                    }
+                } else {
+                    when (val t = snapshotPending) {
+                        is PageTarget.Title -> {
+                            val off = snapshotOffsets.firstOrNull { it.first == t.title }?.second
+                                ?: content.indexOf(t.title)
+                            target = if (off >= 0) pageIndexForOffset(off) else 0
+                        }
+                        is PageTarget.Bottom -> target = (pageCnt - 1).coerceAtLeast(0)
+                        is PageTarget.Offset -> target = pageIndexForOffset(t.offset)
+                        else -> target = 0
+                    }
+                    pendingPageTarget = null
                 }
-                is PageTarget.Bottom -> target = (pageCnt - 1).coerceAtLeast(0)
-                is PageTarget.Offset -> target = pageIndexForOffset(t.offset)
-                else -> target = 0
+                showPageImmediate(target.coerceIn(0, (pageCnt - 1).coerceAtLeast(0)))
+                val jump = pendingJumpOffset
+                if (jump != null) {
+                    pendingJumpOffset = null
+                    if (pagedStarts.size >= 2) showPageImmediate(pageIndexForOffset(jump))
+                }
             }
-            pendingPageTarget = null
-        }
-        showPageImmediate(target.coerceIn(0, (pageCnt - 1).coerceAtLeast(0)))
+        }.start()
     }
 
     /** 直接显示某一页（无动画） */
@@ -1226,6 +1510,8 @@ class ReaderActivity : AppCompatActivity() {
             resetPageTransforms(tvPageB)
             return
         }
+        activeCurlAnim?.cancel()
+        activeCurlAnim = null
         pageIdx = idx.coerceIn(0, pageCnt - 1)
         frontIsA = true
         pageAnimating = false
@@ -1254,7 +1540,7 @@ class ReaderActivity : AppCompatActivity() {
     /** 翻到指定页，带翻页动画（simulate 仿真 / cover 覆盖 / slide 平移 / none 无动画） */
     private fun turnToPage(target: Int, forward: Boolean) {
         val pageCnt = (pagedStarts.size - 1).coerceAtLeast(0)
-        if (target < 0 || target >= pageCnt || pageAnimating) return
+        if (target < 0 || target >= pageCnt || pageAnimating || paginationLoading) return
         val from = frontTextView()
         val to = backTextView()
         to.setText(pageSlice(target), TextView.BufferType.SPANNABLE)
@@ -1289,28 +1575,73 @@ class ReaderActivity : AppCompatActivity() {
                 to.animate().translationX(0f).setDuration(220).withEndAction { finishSwitch() }.start()
             }
             "simulate" -> {
-                // 仿真翻页：旧页沿左侧书脊 3D 翻起 / 上一页从左侧翻回
-                val density = resources.displayMetrics.density
-                if (forward) {
-                    to.alpha = 0.85f
-                    to.translationX = w * 0.04f
-                    from.bringToFront()
-                    from.setPivotX(0f)
-                    from.setPivotY(h / 2f)
-                    from.cameraDistance = 14000f * density
-                    from.animate().rotationY(-72f).translationX(-w * 0.10f).alpha(0.35f)
-                        .setDuration(320).withEndAction { finishSwitch() }.start()
+                // 仿真翻页：把被翻动的那一页画成位图，用 PageCurlOverlay 做卷页动画
+                val containerW = pageContainer.width
+                val containerH = pageContainer.height
+                if (containerW <= 0 || containerH <= 0) {
+                    finishSwitch()
                 } else {
-                    to.alpha = 0.35f
-                    to.translationX = -w * 0.10f
-                    to.setPivotX(0f)
-                    to.setPivotY(h / 2f)
-                    to.cameraDistance = 14000f * density
-                    to.rotationY = -72f
-                    to.bringToFront()
-                    from.animate().translationX(w * 0.06f).alpha(0.85f).setDuration(320).start()
-                    to.animate().rotationY(0f).translationX(0f).alpha(1f)
-                        .setDuration(320).withEndAction { finishSwitch() }.start()
+                    val srcView = if (forward) from else to
+                    val bmp = try {
+                        val b = Bitmap.createBitmap(containerW, containerH, Bitmap.Config.ARGB_8888)
+                        val c = Canvas(b)
+                        c.drawColor(currentTheme().bg)
+                        srcView.draw(c)
+                        b
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (bmp == null) {
+                        finishSwitch()
+                    } else {
+                        if (forward) {
+                            // 旧页卷走，新页（to）在下方露出
+                            to.visibility = View.VISIBLE
+                            to.translationX = 0f
+                            from.visibility = View.INVISIBLE
+                        } else {
+                            // 当前页（from）保持在下，上一页（to）从左侧卷入盖上来
+                            from.visibility = View.VISIBLE
+                            to.visibility = View.INVISIBLE
+                        }
+                        val overlay = PageCurlOverlay(this, bmp, forward)
+                        pageContainer.addView(
+                            overlay,
+                            FrameLayout.LayoutParams(
+                                FrameLayout.LayoutParams.MATCH_PARENT,
+                                FrameLayout.LayoutParams.MATCH_PARENT
+                            )
+                        )
+                        val anim = ValueAnimator.ofFloat(0f, 1f)
+                        anim.duration = 380
+                        anim.interpolator = DecelerateInterpolator()
+                        anim.addUpdateListener {
+                            overlay.progress = it.animatedValue as Float
+                            overlay.invalidate()
+                        }
+                        activeCurlAnim = anim
+                        anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+                            override fun onAnimationEnd(animation: android.animation.Animator) {
+                                try {
+                                    pageContainer.removeView(overlay)
+                                } catch (_: Exception) {
+                                }
+                                if (!bmp.isRecycled) bmp.recycle()
+                                if (activeCurlAnim === anim) activeCurlAnim = null
+                                finishSwitch()
+                            }
+
+                            override fun onAnimationCancel(animation: android.animation.Animator) {
+                                try {
+                                    pageContainer.removeView(overlay)
+                                } catch (_: Exception) {
+                                }
+                                if (!bmp.isRecycled) bmp.recycle()
+                                if (activeCurlAnim === anim) activeCurlAnim = null
+                            }
+                        })
+                        anim.start()
+                    }
                 }
             }
             else -> {
@@ -1323,7 +1654,7 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     private fun nextPage() {
-        if (!isPageMode() || windowLoading) return
+        if (!isPageMode() || windowLoading || paginationLoading) return
         val pageCnt = (pagedStarts.size - 1).coerceAtLeast(0)
         if (pageIdx + 1 < pageCnt) {
             turnToPage(pageIdx + 1, forward = true)
@@ -1339,7 +1670,7 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     private fun prevPage() {
-        if (!isPageMode() || windowLoading) return
+        if (!isPageMode() || windowLoading || paginationLoading) return
         if (pageIdx > 0) {
             turnToPage(pageIdx - 1, forward = false)
             return
@@ -1659,6 +1990,9 @@ class ReaderActivity : AppCompatActivity() {
 
     private fun updatePageLabel(page: Int) {
         pageLabel = if (pageCount > 1) "第 ${page + 1} / $pageCount 章" else ""
+        if (pageCount > 0) {
+            readerProgress.progress = (((page + 1).toFloat() / pageCount) * 1000f).toInt().coerceIn(0, 1000)
+        }
     }
 
     private fun gotoPrevChapter() {
@@ -1731,7 +2065,7 @@ class ReaderActivity : AppCompatActivity() {
         colorSwatches.clear()
         for (themeIdx in colorOrder) {
             val v = View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { rightMargin = dp(10) }
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(10) }
                 setOnClickListener { setThemeIndex(themeIdx, clearPattern = true) }
             }
             colorSwatches.add(v)
@@ -1742,21 +2076,22 @@ class ReaderActivity : AppCompatActivity() {
         bgSwatches.clear()
         for (i in bgPatternNames.indices) {
             val v = View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(64), dp(36)).apply { rightMargin = dp(8) }
+                layoutParams = LinearLayout.LayoutParams(dp(66), dp(38)).apply { rightMargin = dp(8) }
                 setOnClickListener {
                     bgPattern = i
                     Prefs.setReaderBgPattern(this@ReaderActivity, i)
+                    clearBgImage()
                     applyTheme()
                 }
             }
             bgSwatches.add(v)
             bgRow.addView(v)
         }
-        // 自定义颜色
+        // 自定义颜色 / 图片
         customBgView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(58), dp(36)).apply { rightMargin = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(dp(58), dp(38)).apply { rightMargin = dp(8) }
             setOnClickListener { showCustomColorDialog() }
         }
         customBgPlus = TextView(this).apply {
@@ -1789,7 +2124,7 @@ class ReaderActivity : AppCompatActivity() {
                 text = label
                 textSize = 13f
                 gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f)
+                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f)
                 setOnClickListener {
                     setPageMode(m)
                     refreshPanelUi()
@@ -1800,8 +2135,17 @@ class ReaderActivity : AppCompatActivity() {
         }
     }
 
+    private fun clearBgImage() {
+        if (bgImageUri.isNotEmpty()) {
+            bgImageUri = ""
+            Prefs.setReaderBgImage(this, "")
+            bgImageDrawable = null
+            bgImageForUri = ""
+        }
+    }
+
     private fun refreshPanelUi() {
-        val theme = themes[currentThemeIndex]
+        val theme = currentTheme()
         val text = theme.text
         val bg = theme.bg
         val pill = mixColor(bg, text, 0.10f)
@@ -1830,6 +2174,10 @@ class ReaderActivity : AppCompatActivity() {
             if (theme.isDark) mixColor(bg, 0xFFFFFFFF.toInt(), 0.82f) else Color.WHITE
         )
 
+        // 顶部进度条配色
+        readerProgress.progressTintList = ColorStateList.valueOf(mixColor(bg, text, 0.35f))
+        readerProgress.progressBackgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+
         // 颜色圆圈
         colorSwatches.forEachIndexed { i, v ->
             val idx = colorOrder[i]
@@ -1838,7 +2186,7 @@ class ReaderActivity : AppCompatActivity() {
 
         // 背景纹理
         bgSwatches.forEachIndexed { i, v ->
-            val selected = bgPattern == i
+            val selected = bgImageUri.isEmpty() && bgPattern == i
             val strokeColor = if (selected) text else mixColor(bg, text, 0.20f)
             v.background = if (i == 0) {
                 plainBgSwatch(theme, selected, text)
@@ -1849,7 +2197,11 @@ class ReaderActivity : AppCompatActivity() {
                 )
             }
         }
-        customBgView.background = pillDrawable(mixColor(bg, text, 0.04f), 8f, mixColor(bg, text, 0.20f), 1f)
+        val customActive = currentThemeIndex == CUSTOM_THEME_INDEX || bgImageUri.isNotEmpty()
+        customBgView.background = pillDrawable(
+            mixColor(bg, text, if (customActive) 0.16f else 0.04f), 8f,
+            if (customActive) accent else mixColor(bg, text, 0.20f), if (customActive) 2f else 1f
+        )
         customBgPlus.setTextColor(text)
         customBgLabel.setTextColor(mixColor(text, bg, 0.25f))
 
@@ -1879,7 +2231,7 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     private fun updateNavUi() {
-        val theme = themes[currentThemeIndex]
+        val theme = currentTheme()
         val text = theme.text
         val inactive = mixColor(text, theme.bg, 0.22f)
         fun item(iv: ImageView, tv: TextView, active: Boolean) {
@@ -1899,18 +2251,35 @@ class ReaderActivity : AppCompatActivity() {
         currentThemeIndex = idx.coerceIn(0, themes.size - 1)
         Prefs.setReaderTheme(this, currentThemeIndex)
         if (!themes[currentThemeIndex].isDark) lastLightThemeIndex = currentThemeIndex
-        if (clearPattern && bgPattern != 0) {
-            bgPattern = 0
-            Prefs.setReaderBgPattern(this, 0)
+        if (clearPattern) {
+            if (bgPattern != 0) {
+                bgPattern = 0
+                Prefs.setReaderBgPattern(this, 0)
+            }
+            clearBgImage()
         }
         applyTheme()
     }
 
+    private fun setCustomTheme(color: Int) {
+        customBgColor = color
+        currentThemeIndex = CUSTOM_THEME_INDEX
+        Prefs.setReaderCustomBg(this, toHexColor(color))
+        Prefs.setReaderTheme(this, CUSTOM_THEME_INDEX)
+        if (bgPattern != 0) {
+            bgPattern = 0
+            Prefs.setReaderBgPattern(this, 0)
+        }
+        clearBgImage()
+        applyTheme()
+    }
+
     private fun toggleNightMode() {
-        if (themes[currentThemeIndex].isDark) {
-            setThemeIndex(lastLightThemeIndex)
+        if (currentTheme().isDark) {
+            val back = if (lastLightThemeIndex == CUSTOM_THEME_INDEX) 0 else lastLightThemeIndex
+            setThemeIndex(back)
         } else {
-            lastLightThemeIndex = currentThemeIndex
+            lastLightThemeIndex = if (currentThemeIndex == CUSTOM_THEME_INDEX) 0 else currentThemeIndex
             val nightIdx = themes.indexOfFirst { it.name == "夜间" }.coerceAtLeast(0)
             setThemeIndex(nightIdx)
         }
@@ -1939,6 +2308,7 @@ class ReaderActivity : AppCompatActivity() {
             bottomBarVisible = true
             bottomBar.visibility = View.VISIBLE
             topBar.visibility = View.VISIBLE
+            readerProgress.visibility = View.VISIBLE
             settingsScroll.visibility = View.VISIBLE
             settingsPanel.visibility = View.VISIBLE
             refreshPanelUi()
@@ -1946,6 +2316,7 @@ class ReaderActivity : AppCompatActivity() {
             bottomBarVisible = false
             bottomBar.visibility = View.GONE
             topBar.visibility = View.GONE
+            readerProgress.visibility = View.GONE
             refreshPanelUi()
         } else {
             settingsScroll.visibility = View.VISIBLE
@@ -1961,14 +2332,16 @@ class ReaderActivity : AppCompatActivity() {
         } else {
             autoRead = true
             autoScrollAcc = 0f
+            autoReadPausedUntil = 0L
             refreshPanelUi()
             autoReadHandler.removeCallbacks(autoReadRunnable)
             autoReadHandler.post(autoReadRunnable)
-            Toast.makeText(
-                this,
-                if (isPageMode()) "已开启自动阅读，每 ${AUTO_PAGE_INTERVAL_MS / 1000} 秒自动翻页" else "已开启自动阅读",
-                Toast.LENGTH_SHORT
-            ).show()
+            val msg = if (isPageMode()) {
+                "已开启自动阅读，每 ${AUTO_PAGE_INTERVALS[autoReadSpeed.coerceIn(0, 2)] / 1000} 秒自动翻页"
+            } else {
+                "已开启自动阅读（滑动/点击屏幕会暂停 5 秒）"
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1981,44 +2354,141 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     private fun setScreenBrightness(v: Float) {
+        val b = v.coerceIn(0.02f, 1f)
+        brightness = b
         try {
-            window.attributes = window.attributes.apply { screenBrightness = v.coerceIn(0.02f, 1f) }
+            window.attributes = window.attributes.apply { screenBrightness = b }
+        } catch (_: Exception) {
+        }
+        Prefs.setReaderBrightness(this, b)
+    }
+
+    private fun applyWindowFlagsAndFullscreen() {
+        if (keepScreenOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        try {
+            val c = WindowCompat.getInsetsController(window, root)
+            if (fullscreen) {
+                c.hide(WindowInsetsCompat.Type.statusBars())
+                c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            } else {
+                c.show(WindowInsetsCompat.Type.statusBars())
+            }
         } catch (_: Exception) {
         }
     }
+
+    private fun readerDialogBuilder(): AlertDialog.Builder =
+        AlertDialog.Builder(this, if (currentTheme().isDark) R.style.ReaderDialogDark else R.style.ReaderDialogLight)
+
+    private fun dialogTextColor(): Int =
+        if (currentTheme().isDark) 0xFFE6E6E8.toInt() else 0xFF332B4D.toInt()
+
+    private fun dialogHintColor(): Int =
+        if (currentTheme().isDark) 0xFF8A8A8E.toInt() else 0xFF9A92AD.toInt()
 
     private fun typefaceFor(key: String): Typeface = when (key) {
         "serif" -> Typeface.SERIF
         "medium" -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
         "mono" -> Typeface.MONOSPACE
+        "custom" -> customTypeface ?: Typeface.DEFAULT
         else -> Typeface.DEFAULT
     }
 
     private fun currentFontName(): String {
+        if (fontKey == "custom") return customFontName.ifBlank { "自定义字体" }
         val i = fontKeys.indexOf(fontKey)
         return if (i >= 0) fontNames[i] else fontNames[0]
     }
 
     private fun showFontDialog() {
-        val checked = fontKeys.indexOf(fontKey).coerceAtLeast(0)
-        AlertDialog.Builder(this)
+        val labels = mutableListOf<String>()
+        val keys = mutableListOf<String>()
+        for (i in fontKeys.indices) {
+            labels.add(fontNames[i])
+            keys.add(fontKeys[i])
+        }
+        if (customTypeface != null) {
+            labels.add("自定义：${customFontName.ifBlank { "已导入字体" }}")
+            keys.add("custom")
+        }
+        labels.add("导入字体文件（TTF / OTF）…")
+        keys.add("__import__")
+        val checked = keys.indexOf(fontKey).coerceAtLeast(0)
+        val dialog = readerDialogBuilder()
             .setTitle("字体")
-            .setSingleChoiceItems(fontNames.toTypedArray(), checked) { dialog, which ->
-                fontKey = fontKeys[which]
-                Prefs.setReaderFont(this, fontKey)
-                applyTextStyle()
-                refreshPanelUi()
-                dialog.dismiss()
+            .setSingleChoiceItems(labels.toTypedArray(), checked) { d, which ->
+                val key = keys[which]
+                d.dismiss()
+                if (key == "__import__") {
+                    try {
+                        pickFontFile.launch(arrayOf("*/*"))
+                    } catch (_: Exception) {
+                        Toast.makeText(this, "无法打开文件选择器", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    fontKey = key
+                    Prefs.setReaderFont(this, fontKey)
+                    applyTextStyle()
+                    refreshPanelUi()
+                }
+            }
+            .setNegativeButton("取消", null)
+        dialog.show()
+    }
+
+    private fun importFont(uri: Uri) {
+        try {
+            val out = File(filesDir, "reader_custom_font.ttf")
+            contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(out).use { output -> input.copyTo(output) }
+            } ?: throw IllegalStateException("文件不可读")
+            val tf = Typeface.createFromFile(out)
+            val nm = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "自定义字体"
+            customFontPath = out.absolutePath
+            customTypeface = tf
+            customFontName = nm
+            Prefs.setReaderFontFile(this, customFontPath)
+            Prefs.setReaderFontName(this, nm)
+            fontKey = "custom"
+            Prefs.setReaderFont(this, "custom")
+            applyTextStyle()
+            refreshPanelUi()
+            Toast.makeText(this, "已导入字体：$nm", Toast.LENGTH_SHORT).show()
+        } catch (e: Throwable) {
+            Toast.makeText(this, "字体导入失败：${e.message ?: "格式不支持"}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showCustomColorDialog() {
+        val items = arrayOf("自定义颜色（RGB 取色）", "更多预设颜色", "从相册选择背景图片")
+        readerDialogBuilder()
+            .setTitle("自定义背景")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> showColorPickerDialog()
+                    1 -> showMoreColorsDialog()
+                    2 -> {
+                        try {
+                            pickBgImage.launch(arrayOf("image/*"))
+                        } catch (_: Exception) {
+                            Toast.makeText(this, "无法打开图片选择器", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
             }
             .setNegativeButton("取消", null)
             .show()
     }
 
-    private fun showCustomColorDialog() {
+    private fun showMoreColorsDialog() {
         val names = themes.map { it.name }.toTypedArray()
-        AlertDialog.Builder(this)
+        readerDialogBuilder()
             .setTitle("更多颜色")
-            .setSingleChoiceItems(names, currentThemeIndex) { dialog, which ->
+            .setSingleChoiceItems(names, if (currentThemeIndex in themes.indices) currentThemeIndex else -1) { dialog, which ->
                 setThemeIndex(which, clearPattern = true)
                 dialog.dismiss()
             }
@@ -2026,8 +2496,98 @@ class ReaderActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showColorPickerDialog() {
+        val init = if (customBgColor != -1) customBgColor else currentTheme().bg
+        var r = Color.red(init)
+        var g = Color.green(init)
+        var b = Color.blue(init)
+        val textColor = dialogTextColor()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), dp(4))
+        }
+        val preview = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
+            background = pillDrawable(Color.rgb(r, g, b), 10f, 0x33000000, 1f)
+        }
+        fun refreshPreview() {
+            preview.background = pillDrawable(Color.rgb(r, g, b), 10f, 0x33000000, 1f)
+        }
+        fun addBar(label: String, value: Int, onChange: (Int) -> Unit) {
+            val tv = TextView(this).apply {
+                text = "$label  $value"
+                textSize = 13f
+                setTextColor(textColor)
+            }
+            val sb = SeekBar(this).apply {
+                max = 255
+                progress = value
+            }
+            sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    tv.text = "$label  $progress"
+                    onChange(progress)
+                    refreshPreview()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+            box.addView(tv)
+            box.addView(sb)
+        }
+        box.addView(preview)
+        addBar("红", r) { r = it }
+        addBar("绿", g) { g = it }
+        addBar("蓝", b) { b = it }
+        readerDialogBuilder()
+            .setTitle("自定义颜色")
+            .setView(box)
+            .setPositiveButton("使用") { _, _ -> setCustomTheme(Color.rgb(r, g, b)) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun loadBgImageIfNeeded(uriStr: String) {
+        if (bgImageLoading) return
+        bgImageLoading = true
+        Thread {
+            var drawable: Drawable? = null
+            try {
+                val uri = Uri.parse(uriStr)
+                val opts = android.graphics.BitmapFactory.Options()
+                opts.inJustDecodeBounds = true
+                contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+                val screenW = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+                var sample = 1
+                while (opts.outWidth / (sample * 2) >= screenW) sample *= 2
+                opts.inJustDecodeBounds = false
+                opts.inSampleSize = sample
+                val bmp = contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, opts)
+                }
+                if (bmp != null) drawable = BitmapDrawable(resources, bmp)
+            } catch (_: Throwable) {
+            }
+            runOnUiThread {
+                bgImageLoading = false
+                if (isActivityDead()) return@runOnUiThread
+                if (drawable != null && bgImageUri == uriStr) {
+                    bgImageDrawable = drawable
+                    bgImageForUri = uriStr
+                    applyTheme()
+                } else if (bgImageUri == uriStr) {
+                    Toast.makeText(this, "背景图片加载失败", Toast.LENGTH_SHORT).show()
+                    bgImageUri = ""
+                    Prefs.setReaderBgImage(this, "")
+                    applyTheme()
+                }
+            }
+        }.start()
+    }
+
     private fun showSpacingDialog() {
-        val labelColor = 0xFF332B4D.toInt()
+        val labelColor = dialogTextColor()
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(4))
@@ -2081,7 +2641,7 @@ class ReaderActivity : AppCompatActivity() {
         box.addView(lsSeek)
         box.addView(psLabel)
         box.addView(psSeek)
-        AlertDialog.Builder(this)
+        readerDialogBuilder()
             .setTitle("间距设置")
             .setView(box)
             .setPositiveButton("完成", null)
@@ -2089,7 +2649,7 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     private fun showIndentDialog() {
-        AlertDialog.Builder(this)
+        readerDialogBuilder()
             .setTitle("缩进设置")
             .setSingleChoiceItems(arrayOf("段首缩进两字符（默认）", "段首不缩进"), if (indentEnabled) 0 else 1) { dialog, which ->
                 val on = which == 0
@@ -2105,15 +2665,85 @@ class ReaderActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun tapModeLabel(): String = when (tapMode) {
+        "reverse" -> "左右互换"
+        "off" -> "关闭"
+        else -> "默认"
+    }
+
+    private fun ttsRateLabel(): String {
+        val v = ttsRates.minByOrNull { kotlin.math.abs(it - ttsRate) } ?: 1.0f
+        return String.format(java.util.Locale.US, "%.2f", v).trimEnd('0').trimEnd('.') + "x"
+    }
+
+    private fun showTtsRateDialog() {
+        val labels = ttsRates.map { String.format(java.util.Locale.US, "%.2f", it).trimEnd('0').trimEnd('.') + "x" }.toTypedArray()
+        val checked = ttsRates.indices.minByOrNull { kotlin.math.abs(ttsRates[it] - ttsRate) } ?: 2
+        readerDialogBuilder()
+            .setTitle("朗读语速")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                ttsRate = ttsRates[which]
+                Prefs.setReaderTtsRate(this, ttsRate)
+                tts?.setSpeechRate(ttsRate)
+                dialog.dismiss()
+                Toast.makeText(this, "朗读语速已设为 ${labels[which]}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showAutoSpeedDialog() {
+        readerDialogBuilder()
+            .setTitle("自动阅读速度")
+            .setSingleChoiceItems(autoReadSpeedNames.toTypedArray(), autoReadSpeed.coerceIn(0, 2)) { dialog, which ->
+                autoReadSpeed = which.coerceIn(0, 2)
+                Prefs.setReaderAutoSpeed(this, autoReadSpeed)
+                dialog.dismiss()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun showTapModeDialog() {
+        val labels = arrayOf("默认（左上一页，右下一页）", "左右互换", "关闭左右点击翻页")
+        val keys = arrayOf("default", "reverse", "off")
+        val checked = keys.indexOf(tapMode).coerceAtLeast(0)
+        readerDialogBuilder()
+            .setTitle("左右点击翻页")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                tapMode = keys[which]
+                Prefs.setReaderTapMode(this, tapMode)
+                dialog.dismiss()
+                Toast.makeText(this, "左右点击翻页：${tapModeLabel()}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun openSettingsPanel() {
+        bottomBarVisible = true
+        bottomBar.visibility = View.VISIBLE
+        topBar.visibility = View.VISIBLE
+        readerProgress.visibility = View.VISIBLE
+        settingsScroll.visibility = View.VISIBLE
+        settingsPanel.visibility = View.VISIBLE
+        refreshPanelUi()
+    }
+
     private fun showMoreMenu() {
-        val popup = PopupMenu(this, btnReaderMore)
+        val ctx = android.view.ContextThemeWrapper(
+            this, if (currentTheme().isDark) R.style.ReaderDialogDark else R.style.ReaderDialogLight
+        )
+        val popup = PopupMenu(ctx, btnReaderMore)
         popup.menu.add(0, 1, 0, "上一章")
         popup.menu.add(0, 2, 1, "下一章")
         popup.menu.add(0, 3, 2, "目录")
         popup.menu.add(0, 4, 3, if (ttsSpeaking) "停止听书" else "听书（朗读）")
         popup.menu.add(0, 5, 4, if (autoRead) "停止自动阅读" else "开启自动阅读")
-        popup.menu.add(0, 6, 5, "书籍信息")
-        popup.menu.add(0, 7, 6, "重置阅读设置")
+        popup.menu.add(0, 6, 5, "朗读语速（${ttsRateLabel()}）")
+        popup.menu.add(0, 7, 6, "更多设置")
+        popup.menu.add(0, 8, 7, "书籍信息")
+        popup.menu.add(0, 9, 8, "重置阅读设置")
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> gotoPrevChapter()
@@ -2121,8 +2751,10 @@ class ReaderActivity : AppCompatActivity() {
                 3 -> showCatalogDialog()
                 4 -> toggleTts()
                 5 -> toggleAutoRead()
-                6 -> showBookInfoDialog()
-                7 -> resetReaderSettings()
+                6 -> showTtsRateDialog()
+                7 -> openSettingsPanel()
+                8 -> showBookInfoDialog()
+                9 -> resetReaderSettings()
             }
             true
         }
@@ -2130,17 +2762,46 @@ class ReaderActivity : AppCompatActivity() {
     }
 
     private fun showMoreDialog() {
-        val items = arrayOf("上一章", "下一章", "听书（朗读）", "开启自动阅读", "书籍信息", "重置阅读设置")
-        AlertDialog.Builder(this)
-            .setTitle("更多")
+        val items = arrayOf(
+            "上一章",
+            "下一章",
+            "朗读语速（当前 ${ttsRateLabel()}）",
+            "自动阅读速度（当前 ${autoReadSpeedNames[autoReadSpeed.coerceIn(0, 2)]}）",
+            "音量键翻页：${if (volumeKeys) "开" else "关"}",
+            "左右点击翻页：${tapModeLabel()}",
+            "屏幕常亮：${if (keepScreenOn) "开" else "关"}",
+            "隐藏状态栏：${if (fullscreen) "开" else "关"}",
+            "书籍信息",
+            "重置阅读设置"
+        )
+        readerDialogBuilder()
+            .setTitle("更多" + if (pageLabel.isNotEmpty()) " · $pageLabel" else "")
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> gotoPrevChapter()
                     1 -> gotoNextChapter()
-                    2 -> toggleTts()
-                    3 -> toggleAutoRead()
-                    4 -> showBookInfoDialog()
-                    5 -> resetReaderSettings()
+                    2 -> showTtsRateDialog()
+                    3 -> showAutoSpeedDialog()
+                    4 -> {
+                        volumeKeys = !volumeKeys
+                        Prefs.setReaderVolumeKeys(this, volumeKeys)
+                        Toast.makeText(this, "音量键翻页：${if (volumeKeys) "开" else "关"}", Toast.LENGTH_SHORT).show()
+                    }
+                    5 -> showTapModeDialog()
+                    6 -> {
+                        keepScreenOn = !keepScreenOn
+                        Prefs.setReaderKeepScreenOn(this, keepScreenOn)
+                        applyWindowFlagsAndFullscreen()
+                        Toast.makeText(this, "屏幕常亮：${if (keepScreenOn) "开" else "关"}", Toast.LENGTH_SHORT).show()
+                    }
+                    7 -> {
+                        fullscreen = !fullscreen
+                        Prefs.setReaderFullscreen(this, fullscreen)
+                        applyWindowFlagsAndFullscreen()
+                        Toast.makeText(this, "隐藏状态栏：${if (fullscreen) "开" else "关"}", Toast.LENGTH_SHORT).show()
+                    }
+                    8 -> showBookInfoDialog()
+                    9 -> resetReaderSettings()
                 }
             }
             .setNegativeButton("取消", null)
@@ -2152,6 +2813,10 @@ class ReaderActivity : AppCompatActivity() {
         sb.append("书名：").append(bookName).append("\n")
         sb.append("章节：").append(if (chapters.isEmpty()) "未检测到目录" else "${chapters.size} 章").append("\n")
         if (pageLabel.isNotEmpty()) sb.append("进度：").append(pageLabel).append("\n")
+        if (pageCount > 0) {
+            val percent = ((currentPageIndex + 1).toFloat() / pageCount * 100f).coerceIn(0f, 100f)
+            sb.append("全书进度：").append(String.format(java.util.Locale.US, "%.1f%%", percent)).append("\n")
+        }
         val src = readerSource
         if (src != null) {
             val sizeMb = try {
@@ -2163,7 +2828,7 @@ class ReaderActivity : AppCompatActivity() {
             sb.append("编码：").append(src.charset.name()).append("\n")
         }
         sb.append("格式：TXT（本地文件）")
-        AlertDialog.Builder(this)
+        readerDialogBuilder()
             .setTitle("书籍信息")
             .setMessage(sb.toString())
             .setPositiveButton("知道了", null)
@@ -2182,6 +2847,20 @@ class ReaderActivity : AppCompatActivity() {
         pageMode = "cover"
         currentThemeIndex = 0
         lastLightThemeIndex = 0
+        customBgColor = -1
+        bgImageUri = ""
+        bgImageDrawable = null
+        bgImageForUri = ""
+        brightness = 0.8f
+        keepScreenOn = true
+        fullscreen = false
+        autoReadSpeed = 1
+        volumeKeys = true
+        tapMode = "default"
+        highlightKeyword = null
+        pendingJumpOffset = null
+        paginationLoading = false
+        paginationSeq++
         Prefs.setReaderFontSize(this, textSize)
         Prefs.setReaderLineSpacing(this, lineSpacing)
         Prefs.setReaderParaSpacing(this, paraSpacing)
@@ -2189,8 +2868,16 @@ class ReaderActivity : AppCompatActivity() {
         Prefs.setReaderFont(this, fontKey)
         Prefs.setReaderEyeCare(this, eyeCare)
         Prefs.setReaderBgPattern(this, 0)
+        Prefs.setReaderBgImage(this, "")
+        Prefs.setReaderCustomBg(this, "")
         Prefs.setReaderPageMode(this, pageMode)
         Prefs.setReaderTheme(this, currentThemeIndex)
+        Prefs.setReaderBrightness(this, brightness)
+        Prefs.setReaderKeepScreenOn(this, keepScreenOn)
+        Prefs.setReaderFullscreen(this, fullscreen)
+        Prefs.setReaderAutoSpeed(this, autoReadSpeed)
+        Prefs.setReaderVolumeKeys(this, volumeKeys)
+        Prefs.setReaderTapMode(this, tapMode)
         if (!wasPage) {
             scrollView.visibility = View.GONE
             pageContainer.visibility = View.VISIBLE
@@ -2215,117 +2902,171 @@ class ReaderActivity : AppCompatActivity() {
         Toast.makeText(this, "已恢复默认阅读设置", Toast.LENGTH_SHORT).show()
     }
 
-    // ---------------- 搜索本书 ----------------
+    // ---------------- 搜索本书（全书检索 + 历史 + 高亮） ----------------
 
     private fun showSearchDialog() {
-        val theme = themes[currentThemeIndex]
+        val textColor = dialogTextColor()
+        val hintColor = dialogHintColor()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
         val input = EditText(this).apply {
-            hint = "输入关键词，搜索本书内容"
+            hint = "输入关键词，搜索全书内容"
             setSingleLine(true)
-            setTextColor(theme.text)
-            setHintTextColor(mixColor(theme.text, theme.bg, 0.5f))
+            setTextColor(textColor)
+            setHintTextColor(hintColor)
         }
-        val wrap = FrameLayout(this).apply {
-            setPadding(dp(20), dp(8), dp(20), 0)
-            addView(
-                input,
-                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT)
-            )
+        box.addView(input)
+        var dialog: AlertDialog? = null
+        fun submit(keyword: String) {
+            val kw = keyword.trim()
+            if (kw.isEmpty()) {
+                Toast.makeText(this, "请输入关键词", Toast.LENGTH_SHORT).show()
+                return
+            }
+            dialog?.dismiss()
+            Prefs.addReaderSearchHistory(this, kw)
+            searchBook(kw)
         }
-        val dialog = AlertDialog.Builder(this)
+        val history = Prefs.getReaderSearchHistory(this)
+        if (history.isNotEmpty()) {
+            box.addView(TextView(this).apply {
+                text = "搜索历史"
+                textSize = 12f
+                setTextColor(hintColor)
+                setPadding(0, dp(10), 0, dp(2))
+            })
+            for (h in history.take(6)) {
+                box.addView(TextView(this).apply {
+                    text = h
+                    textSize = 14f
+                    setTextColor(textColor)
+                    setPadding(0, dp(8), 0, dp(8))
+                    setOnClickListener {
+                        input.setText(h)
+                        input.setSelection(h.length)
+                        submit(h)
+                    }
+                })
+            }
+            box.addView(TextView(this).apply {
+                text = "清空搜索历史"
+                textSize = 12f
+                setTextColor(hintColor)
+                setPadding(0, dp(4), 0, 0)
+                setOnClickListener {
+                    Prefs.clearReaderSearchHistory(this@ReaderActivity)
+                    dialog?.dismiss()
+                    showSearchDialog()
+                }
+            })
+        }
+        val d = readerDialogBuilder()
             .setTitle("搜索本书")
-            .setView(wrap)
+            .setView(box)
             .setPositiveButton("搜索", null)
             .setNegativeButton("取消", null)
             .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val kw = input.text.toString().trim()
-                if (kw.isEmpty()) {
-                    Toast.makeText(this, "请输入关键词", Toast.LENGTH_SHORT).show()
-                } else {
-                    dialog.dismiss()
-                    searchBook(kw)
-                }
-            }
+        dialog = d
+        d.setOnShowListener {
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { submit(input.text.toString()) }
         }
-        dialog.show()
+        d.show()
     }
 
     private fun searchBook(keyword: String) {
-        val content = renderedContent
-        val hits = mutableListOf<Pair<Int, String>>()
-        if (content.isNotEmpty()) {
-            val text = content.toString()
-            var from = 0
-            while (hits.size < 50) {
-                val idx = text.indexOf(keyword, from, ignoreCase = true)
-                if (idx < 0) break
-                val s = (idx - 12).coerceAtLeast(0)
-                val e = (idx + keyword.length + 12).coerceAtMost(text.length)
-                val snippet = text.substring(s, e).replace('\n', ' ')
-                hits.add(idx to "…$snippet…")
-                from = idx + keyword.length.coerceAtLeast(1)
-            }
-        }
-        if (hits.isNotEmpty()) {
-            showSearchResults(keyword, hits)
-            return
-        }
         val src = readerSource
         if (src == null) {
             Toast.makeText(this, "未找到「$keyword」", Toast.LENGTH_SHORT).show()
             return
         }
-        Toast.makeText(this, "当前章节未找到，正在搜索全书…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "正在搜索全书…", Toast.LENGTH_SHORT).show()
         Thread {
-            val pos = searchInFile(src, keyword)
+            val hits = searchAllInFile(src, keyword, 200)
             runOnUiThread {
                 if (isActivityDead()) return@runOnUiThread
-                if (pos < 0) {
+                if (hits.isEmpty()) {
                     Toast.makeText(this, "全书未找到「$keyword」", Toast.LENGTH_SHORT).show()
                     return@runOnUiThread
                 }
-                val page = pageIndexForGlobalOffset(pos)
-                val title = chapters.firstOrNull { it.pageIndex == page }?.title
-                    ?: chapters.lastOrNull { it.pageIndex <= page }?.title
-                val inWindow = page in winStart..winEnd && title != null &&
-                    windowChapterOffsets.any { it.first == title }
-                if (inWindow) {
-                    val off = renderedContent.toString().indexOf(keyword, ignoreCase = true)
-                    if (off >= 0) {
-                        jumpToRenderedOffset(off)
-                    } else if (title != null) {
-                        jumpToChapterTitle(title)
-                    }
-                } else {
-                    pendingSearchKeyword = keyword
-                    openWindow(page, scrollToBottom = false, chapterTitle = null)
-                }
+                showSearchResults(keyword, hits)
             }
         }.start()
     }
 
-    private fun showSearchResults(keyword: String, hits: List<Pair<Int, String>>) {
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("「$keyword」共找到 ${hits.size} 处（当前范围）")
-            .setNegativeButton("关闭", null)
-            .create()
-        dialog.setOnShowListener {
-            val list = ListView(this).apply {
-                adapter = ArrayAdapter(this@ReaderActivity, android.R.layout.simple_list_item_1, hits.map { it.second })
-                setOnItemClickListener { _, _, position, _ ->
-                    dialog.dismiss()
-                    jumpToRenderedOffset(hits[position].first)
+    private fun showSearchResults(keyword: String, hits: List<SearchHit>) {
+        val textColor = if (currentTheme().isDark) 0xFFE6E6E8.toInt() else 0xFF333333.toInt()
+        val labels = hits.map { h ->
+            val p = pageIndexForGlobalOffset(h.offset)
+            val chIdx = chapters.indexOfLast { it.pageIndex <= p }.coerceAtLeast(0)
+            val title = chapters.getOrNull(chIdx)?.title ?: "第 ${p + 1} 章"
+            title.take(22) + " · " + h.snippet.take(40)
+        }
+        lateinit var dialog: AlertDialog
+        val list = ListView(this).apply {
+            adapter = object : ArrayAdapter<String>(this@ReaderActivity, android.R.layout.simple_list_item_1, labels) {
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val tv = super.getView(position, convertView, parent) as TextView
+                    tv.setTextColor(textColor)
+                    tv.textSize = 14f
+                    tv.setPadding(dp(18), dp(11), dp(18), dp(11))
+                    return tv
                 }
             }
-            dialog.setContentView(list)
+            setOnItemClickListener { _, _, position, _ ->
+                dialog.dismiss()
+                jumpToSearchHit(keyword, hits[position])
+            }
         }
+        val listH = (resources.displayMetrics.heightPixels * 0.55f).toInt().coerceAtLeast(dp(200))
+        val wrap = FrameLayout(this)
+        wrap.addView(list, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, listH))
+        dialog = readerDialogBuilder()
+            .setTitle("「$keyword」找到 ${hits.size} 处" + if (hits.size >= 200) "（仅显示前 200 处）" else "")
+            .setView(wrap)
+            .setNegativeButton("关闭", null)
+            .create()
         dialog.show()
+    }
+
+    private fun jumpToSearchHit(keyword: String, hit: SearchHit) {
+        val page = pageIndexForGlobalOffset(hit.offset)
+        val title = chapters.firstOrNull { it.pageIndex == page }?.title
+            ?: chapters.lastOrNull { it.pageIndex <= page }?.title
+        highlightKeyword = keyword
+        val inWindow = page in winStart..winEnd && title != null &&
+            windowChapterOffsets.any { it.first == title }
+        if (inWindow) {
+            renderWindow()
+            val hint = if (title != null) windowChapterOffsets.firstOrNull { it.first == title }?.second ?: 0 else 0
+            var idx = renderedContent.toString().indexOf(keyword, hint, ignoreCase = true)
+            if (idx < 0) idx = renderedContent.toString().indexOf(keyword, ignoreCase = true)
+            if (idx >= 0) {
+                jumpToRenderedOffset(idx)
+            } else if (title != null) {
+                jumpToChapterTitle(title)
+            }
+        } else {
+            pendingSearchKeyword = keyword
+            openWindow(page, scrollToBottom = false, chapterTitle = null)
+        }
+    }
+
+    private fun jumpToChapterTitle(title: String) {
+        if (isPageMode()) {
+            jumpToChapterInPageMode(title)
+        } else {
+            scrollView.post { scrollToChapterTitle(title) }
+        }
     }
 
     private fun jumpToRenderedOffset(offset: Int) {
         if (isPageMode()) {
+            if (paginationLoading) {
+                pendingJumpOffset = offset
+                return
+            }
             if (pagedStarts.size >= 2) {
                 showPageImmediate(pageIndexForOffset(offset))
             }
@@ -2339,38 +3080,48 @@ class ReaderActivity : AppCompatActivity() {
         }
     }
 
-    private fun jumpToChapterTitle(title: String) {
-        if (isPageMode()) {
-            jumpToChapterInPageMode(title)
-        } else {
-            scrollView.post { scrollToChapterTitle(title) }
-        }
-    }
-
-    private fun searchInFile(source: ReaderSource, keyword: String): Long {
-        if (keyword.isEmpty()) return -1
-        val keepLen = (keyword.length - 1).coerceAtLeast(0)
+    /** 全书检索：流式读取源文件，找出所有匹配（最多 limit 处），返回全局字符偏移与上下文片段 */
+    private fun searchAllInFile(source: ReaderSource, keyword: String, limit: Int): List<SearchHit> {
+        val out = ArrayList<SearchHit>()
+        if (keyword.isEmpty()) return out
+        val kwLen = keyword.length
+        val ctx = 18
         try {
             InputStreamReader(FileInputStream(source.file), source.charset).use { reader ->
                 val buf = CharArray(16384)
                 val sb = StringBuilder()
                 var base = 0L
+                var nextFrom = 0
                 while (true) {
                     val n = reader.read(buf)
-                    if (n < 0) break
-                    sb.append(buf, 0, n)
-                    val idx = sb.toString().indexOf(keyword, 0, ignoreCase = true)
-                    if (idx >= 0) return base + idx
-                    val drop = sb.length - keepLen
+                    val eof = n < 0
+                    if (!eof) sb.append(buf, 0, n)
+                    var from = nextFrom.coerceAtMost(sb.length)
+                    while (true) {
+                        val idx = sb.indexOf(keyword, from, ignoreCase = true)
+                        if (idx < 0) break
+                        val s = (idx - ctx).coerceAtLeast(0)
+                        val e = (idx + kwLen + ctx).coerceAtMost(sb.length)
+                        val snip = sb.substring(s, e)
+                            .replace('\n', ' ').replace('\r', ' ').replace('\u3000', ' ').trim()
+                        out.add(SearchHit(base + idx, snip))
+                        if (out.size >= limit) return out
+                        from = idx + 1
+                    }
+                    nextFrom = (sb.length - (kwLen - 1)).coerceAtLeast(0)
+                    val keep = kwLen - 1 + ctx
+                    val drop = sb.length - keep
                     if (drop > 0) {
                         sb.delete(0, drop)
                         base += drop
+                        nextFrom = (nextFrom - drop).coerceAtLeast(0)
                     }
+                    if (eof) break
                 }
             }
         } catch (_: Throwable) {
         }
-        return -1
+        return out
     }
 
     private fun pageIndexForGlobalOffset(offset: Long): Int {
@@ -2388,9 +3139,44 @@ class ReaderActivity : AppCompatActivity() {
 
     // ---------------- 主题 / 样式 ----------------
 
+    private fun currentTheme(): Theme {
+        if (currentThemeIndex == CUSTOM_THEME_INDEX && customBgColor != -1) {
+            val dark = luminance(customBgColor) < 0.45f
+            val text = if (dark) 0xFFE8E8E8.toInt() else 0xFF111111.toInt()
+            return Theme("自定义", customBgColor, text, isDark = dark)
+        }
+        return themes[currentThemeIndex.coerceIn(0, themes.size - 1)]
+    }
+
+    private fun parseHexColor(s: String): Int? {
+        val t = s.trim().removePrefix("#")
+        if (t.length != 6) return null
+        return try {
+            0xFF000000.toInt() or Integer.parseInt(t, 16)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun toHexColor(c: Int): String = String.format(java.util.Locale.US, "#%06X", c and 0xFFFFFF)
+
+    private fun luminance(c: Int): Float =
+        (Color.red(c) * 0.299f + Color.green(c) * 0.587f + Color.blue(c) * 0.114f) / 255f
+
     private fun applyTheme() {
-        val theme = themes[currentThemeIndex]
-        if (bgPattern == 0) {
+        val theme = currentTheme()
+        val imgUri = bgImageUri
+        if (imgUri.isNotEmpty()) {
+            val d = bgImageDrawable
+            if (d != null && bgImageForUri == imgUri) {
+                root.background = LayerDrawable(
+                    arrayOf(d, ColorDrawable(withAlpha(theme.bg, 0xA0)))
+                )
+            } else {
+                root.setBackgroundColor(theme.bg)
+                loadBgImageIfNeeded(imgUri)
+            }
+        } else if (bgPattern == 0) {
             root.setBackgroundColor(theme.bg)
         } else {
             root.background = PatternDrawable(theme.bg, bgPattern, theme.text)
@@ -2410,13 +3196,22 @@ class ReaderActivity : AppCompatActivity() {
 
         // 底部面板
         bottomBar.background = topRoundedDrawable(theme.bg, 16f)
+        applyWindowFlagsAndFullscreen()
         refreshPanelUi()
         try {
-            window.statusBarColor = theme.bg
-            window.navigationBarColor = theme.bg
-            val c = androidx.core.view.WindowCompat.getInsetsController(window, root)
-            c.isAppearanceLightStatusBars = !theme.isDark
-            c.isAppearanceLightNavigationBars = !theme.isDark
+            val c = WindowCompat.getInsetsController(window, root)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                window.statusBarColor = theme.bg
+                c.isAppearanceLightStatusBars = !theme.isDark
+            } else {
+                window.statusBarColor = 0xFF000000.toInt()
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                window.navigationBarColor = theme.bg
+                c.isAppearanceLightNavigationBars = !theme.isDark
+            } else {
+                window.navigationBarColor = 0xFF000000.toInt()
+            }
         } catch (_: Exception) {
         }
     }
@@ -2549,59 +3344,152 @@ class ReaderActivity : AppCompatActivity() {
             Toast.makeText(this, "未检测到章节目录", Toast.LENGTH_SHORT).show()
             return
         }
-        val currentChapterIndex = chapters.indexOfLast { it.pageIndex <= currentPageIndex }
-            .coerceAtLeast(0)
+        val theme = currentTheme()
+        val bg = theme.bg
+        val fg = theme.text
+        val secondary = mixColor(fg, bg, 0.40f)
+        val pill = mixColor(bg, fg, 0.10f)
+        val accent = if (theme.isDark) 0xFF9CCC8F.toInt() else 0xFF3E8E41.toInt()
+        val currentChapterIndex = chapters.indexOfLast { it.pageIndex <= currentPageIndex }.coerceAtLeast(0)
+        val screenH = resources.displayMetrics.heightPixels
 
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("目录（${chapters.size} 章）" + if (pageLabel.isNotEmpty()) " · $pageLabel" else "")
-            .setNegativeButton("取消", null)
-            .create()
-        dialog.setOnShowListener {
-            val labels = chapters.map { it.title.take(50) }.toTypedArray()
-            val listView = ListView(this).apply {
-                adapter = object : ArrayAdapter<String>(
-                    this@ReaderActivity, android.R.layout.simple_list_item_1, labels
-                ) {
-                    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                        val v = super.getView(position, convertView, parent) as TextView
-                        if (position == currentChapterIndex) {
-                            v.setBackgroundColor(0x33000000.toInt())
-                            v.setTextColor(0xFF000000.toInt())
-                            v.typeface = Typeface.DEFAULT_BOLD
-                            v.text = "▶ ${labels[position]}"
-                        } else {
-                            v.setBackgroundColor(0x00000000)
-                            v.setTextColor(0xFF333333.toInt())
-                            v.typeface = Typeface.DEFAULT
-                            v.text = labels[position]
-                        }
-                        return v
-                    }
-                }
-                setOnItemClickListener { _, _, position, _ ->
-                    dialog.dismiss()
-                    val target = chapters[position]
-                    val inWindow = target.pageIndex in winStart..winEnd
-                    val titleInWindow = inWindow && windowChapterOffsets.any { it.first == target.title }
-                    if (isPageMode()) {
-                        if (titleInWindow && jumpToChapterInPageMode(target.title)) {
-                            // 已在当前窗口内跳转
-                        } else {
-                            openWindow(target.pageIndex, scrollToBottom = false, chapterTitle = target.title)
-                        }
-                    } else if (titleInWindow) {
-                        scrollView.post { scrollToChapterTitle(target.title) }
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = topRoundedDrawable(bg, 18f)
+            setPadding(dp(16), dp(14), dp(16), dp(10))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
+            text = "目录（${chapters.size} 章）"
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(fg)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        header.addView(TextView(this).apply {
+            text = pageLabel.ifEmpty { "关闭" }
+            textSize = 12f
+            setTextColor(secondary)
+            setPadding(dp(8), dp(6), dp(2), dp(6))
+            setOnClickListener { dialog.dismiss() }
+        })
+        panel.addView(header)
+        val search = EditText(this).apply {
+            hint = "搜索章节标题"
+            setSingleLine(true)
+            textSize = 14f
+            setTextColor(fg)
+            setHintTextColor(secondary)
+            setPadding(dp(14), dp(9), dp(14), dp(9))
+            background = pillDrawable(pill, 20f)
+        }
+        panel.addView(
+            search,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(10)
+                bottomMargin = dp(8)
+            }
+        )
+        val navRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun pillBtn(label: String, onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(fg)
+            background = pillDrawable(pill, 19f)
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
+            setOnClickListener { onClick() }
+        }
+        navRow.addView(pillBtn("上一章") { dialog.dismiss(); gotoPrevChapter() })
+        navRow.addView(View(this), LinearLayout.LayoutParams(dp(8), 1))
+        navRow.addView(pillBtn("下一章") { dialog.dismiss(); gotoNextChapter() })
+        panel.addView(
+            navRow,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        )
+
+        val filtered = mutableListOf<Int>()
+        val adapterLabels = mutableListOf<String>()
+        val listView = ListView(this).apply {
+            divider = null
+            dividerHeight = 0
+            setOnItemClickListener { _, _, position, _ ->
+                if (position !in filtered.indices) return@setOnItemClickListener
+                val target = chapters[filtered[position]]
+                dialog.dismiss()
+                highlightKeyword = null
+                val inWindow = target.pageIndex in winStart..winEnd
+                val titleInWindow = inWindow && windowChapterOffsets.any { it.first == target.title }
+                if (isPageMode()) {
+                    if (titleInWindow && jumpToChapterInPageMode(target.title)) {
+                        // 已在当前窗口内跳转
                     } else {
                         openWindow(target.pageIndex, scrollToBottom = false, chapterTitle = target.title)
                     }
-                }
-                post {
-                    setSelectionFromTop(currentChapterIndex.coerceAtLeast(0), height / 3)
+                } else if (titleInWindow) {
+                    scrollView.post { scrollToChapterTitle(target.title) }
+                } else {
+                    openWindow(target.pageIndex, scrollToBottom = false, chapterTitle = target.title)
                 }
             }
-            dialog.setContentView(listView)
+        }
+        fun rebuild() {
+            val kw = search.text.toString().trim()
+            filtered.clear()
+            adapterLabels.clear()
+            for (i in chapters.indices) {
+                if (kw.isEmpty() || chapters[i].title.contains(kw, ignoreCase = true)) {
+                    filtered.add(i)
+                    adapterLabels.add(chapters[i].title.take(60))
+                }
+            }
+            listView.adapter = object : ArrayAdapter<String>(this, 0, adapterLabels) {
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val tv = TextView(this@ReaderActivity)
+                    tv.text = adapterLabels[position]
+                    tv.textSize = 14f
+                    tv.setPadding(dp(12), dp(12), dp(12), dp(12))
+                    val isCurrent = filtered[position] == currentChapterIndex
+                    tv.setTextColor(if (isCurrent) accent else fg)
+                    tv.typeface = if (isCurrent) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    tv.background = if (isCurrent) pillDrawable(pill, 12f) else null
+                    return tv
+                }
+            }
+        }
+        rebuild()
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                rebuild()
+            }
+        })
+        panel.addView(listView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        dialog.setContentView(panel)
+        dialog.window?.apply {
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, (screenH * 0.72f).toInt())
+            setGravity(Gravity.BOTTOM)
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setDimAmount(0.35f)
         }
         dialog.show()
+        val idx = filtered.indexOf(currentChapterIndex)
+        if (idx >= 0) {
+            listView.post { listView.setSelectionFromTop(idx, dp(80)) }
+        }
     }
 
     // ---------------- 生命周期 ----------------
@@ -2611,6 +3499,9 @@ class ReaderActivity : AppCompatActivity() {
         pageLabel = ""
         Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         if (isPageMode()) {
+            paginationSeq++
+            paginationLoading = false
+            pendingJumpOffset = null
             pagedContent = ""
             pagedStarts.clear()
             frontIsA = true
@@ -2633,7 +3524,7 @@ class ReaderActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         stopAutoRead(false)
-        stopTtsIfActive()
+        // 听书支持后台播放：不在这里停止 TTS（由通知栏「停止朗读」或退出阅读器时停止）
         savePosition()
         saveReaderSettings()
     }
@@ -2672,22 +3563,20 @@ class ReaderActivity : AppCompatActivity() {
                                 }
                             }
                             override fun onDone(utteranceId: String?) {
-                                // 只有最后一段读完才把按钮复位（utteranceId 格式 sxsy_序号_总数）
+                                // 只有最后一段读完才处理（utteranceId 格式 sxsy_序号_总数）
                                 val parts = utteranceId?.split("_")
                                 val isLast = parts != null && parts.size == 3 &&
                                     parts[1].toIntOrNull() == (parts[2].toIntOrNull() ?: 0) - 1
                                 if (isLast) runOnUiThread {
                                     if (isActivityDead()) return@runOnUiThread
-                                    ttsSpeaking = false
-                                    refreshPanelUi()
+                                    onTtsPageDone()
                                 }
                             }
                             @Deprecated("Deprecated in Java")
                             override fun onError(utteranceId: String?) {
                                 runOnUiThread {
                                     if (isActivityDead()) return@runOnUiThread
-                                    ttsSpeaking = false
-                                    refreshPanelUi()
+                                    finishTts(null)
                                 }
                             }
                         })
@@ -2706,6 +3595,7 @@ class ReaderActivity : AppCompatActivity() {
     private fun speakText(t: android.speech.tts.TextToSpeech, text: String) {
         try {
             t.stop()
+            t.setSpeechRate(ttsRate)
             val chunks = ArrayList<String>()
             var i = 0
             while (i < text.length) {
@@ -2715,14 +3605,125 @@ class ReaderActivity : AppCompatActivity() {
             }
             val total = chunks.size
             ttsSpeaking = true
+            ttsLastSpoken = text
+            acquireTtsWakeLock()
+            updateTtsNotification(text)
             refreshPanelUi()
             for ((k, chunk) in chunks.withIndex()) {
                 t.speak(chunk, android.speech.tts.TextToSpeech.QUEUE_ADD, null, "sxsy_${k}_${total}")
             }
         } catch (e: Exception) {
             ttsSpeaking = false
+            releaseTtsWakeLock()
+            TtsService.stop(this)
             refreshPanelUi()
             Toast.makeText(this, "朗读失败：${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** 当前屏幕读完后：自动翻到下一页 / 下一屏，继续朗读 */
+    private fun onTtsPageDone() {
+        if (!ttsSpeaking || isActivityDead()) return
+        if (isPageMode()) {
+            val pageCnt = (pagedStarts.size - 1).coerceAtLeast(0)
+            val canAdvance = pageIdx + 1 < pageCnt || winEnd + 1 <= pageCount
+            if (!canAdvance) {
+                finishTts("已朗读到全书末尾")
+                return
+            }
+            nextPage()
+            ttsHandler.postDelayed({
+                if (!ttsSpeaking || isActivityDead()) return@postDelayed
+                if (windowLoading || pageAnimating || paginationLoading) {
+                    ttsHandler.postDelayed({ onTtsResumeAfterAdvance() }, 350)
+                } else {
+                    onTtsResumeAfterAdvance()
+                }
+            }, 500)
+        } else {
+            if (windowLoading || paginationLoading) {
+                ttsHandler.postDelayed({ onTtsResumeAfterAdvance() }, 300)
+                return
+            }
+            val maxScroll = (tvContent.height - scrollView.height).coerceAtLeast(0)
+            if (scrollView.scrollY >= maxScroll - 2) {
+                if (winEnd + 1 <= pageCount) {
+                    appendNext()
+                    ttsHandler.postDelayed({
+                        if (!ttsSpeaking || isActivityDead()) return@postDelayed
+                        val step = (scrollView.height - dp(48)).coerceAtLeast(dp(120))
+                        scrollView.scrollBy(0, step)
+                        ttsHandler.postDelayed({ onTtsResumeAfterAdvance() }, 450)
+                    }, 450)
+                } else {
+                    finishTts("已朗读到全书末尾")
+                }
+            } else {
+                val step = (scrollView.height - dp(48)).coerceAtLeast(dp(120))
+                scrollView.scrollBy(0, step)
+                ttsHandler.postDelayed({ onTtsResumeAfterAdvance() }, 400)
+            }
+        }
+    }
+
+    private fun onTtsResumeAfterAdvance() {
+        if (!ttsSpeaking || isActivityDead()) return
+        if (windowLoading || paginationLoading) {
+            ttsHandler.postDelayed({ onTtsResumeAfterAdvance() }, 300)
+            return
+        }
+        val text = currentDisplayedText().trim()
+        if (text.isEmpty() || text == ttsLastSpoken) {
+            finishTts(null)
+            return
+        }
+        val t = tts
+        if (t != null && ttsReady) {
+            speakText(t, text)
+        } else {
+            ttsPendingText = text
+        }
+    }
+
+    private fun finishTts(message: String?) {
+        if (message != null) Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+        stopTtsIfActive()
+    }
+
+    private fun acquireTtsWakeLock() {
+        try {
+            if (ttsWakeLock == null) {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                ttsWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sxsy47:tts").apply {
+                    setReferenceCounted(false)
+                }
+            }
+            ttsWakeLock?.acquire(60 * 60 * 1000L)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseTtsWakeLock() {
+        try {
+            if (ttsWakeLock?.isHeld == true) ttsWakeLock?.release()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun updateTtsNotification(text: String) {
+        val flat = text.replace('\n', ' ').trim()
+        val snippet = if (flat.length > 28) flat.take(28) + "…" else flat
+        val body = "正在朗读：$snippet"
+        if (TtsService.instance != null) {
+            TtsService.update(bookName, body)
+        } else {
+            try {
+                val i = Intent(this, TtsService::class.java)
+                    .putExtra(TtsService.EXTRA_TITLE, bookName)
+                    .putExtra(TtsService.EXTRA_TEXT, body)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(i) else startService(i)
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -2730,7 +3731,11 @@ class ReaderActivity : AppCompatActivity() {
         if (!ttsSpeaking && ttsPendingText == null) return
         ttsSpeaking = false
         ttsPendingText = null
+        ttsLastSpoken = ""
+        ttsHandler.removeCallbacksAndMessages(null)
         try { tts?.stop() } catch (_: Exception) {}
+        releaseTtsWakeLock()
+        TtsService.stop(this)
         if (!isActivityDead()) refreshPanelUi()
     }
 
@@ -2738,6 +3743,63 @@ class ReaderActivity : AppCompatActivity() {
         if (pageCount <= 0 || currentPageIndex < 0) return
         val name = intent.getStringExtra(EXTRA_NAME) ?: return
         Prefs.setReaderPosition(this, name, currentPageIndex)
+        Prefs.setReaderTotalPages(this, name, pageCount)
+        val frac = currentSubFraction()
+        if (frac >= 0f) Prefs.setReaderSubPosition(this, name, frac)
+    }
+
+    /** 当前阅读位置在本章内的比例（0..1），用于跨模式/重开精确恢复位置 */
+    private fun currentSubFraction(): Float {
+        if (renderedContent.isEmpty()) return -1f
+        if (isPageMode() && paginationLoading) return -1f
+        val off = if (isPageMode()) {
+            if (pagedStarts.size < 2) return -1f
+            pagedStarts.getOrNull(pageIdx) ?: 0
+        } else {
+            val layout = tvContent.layout ?: return -1f
+            if (layout.lineCount <= 0) return -1f
+            scrollOffsetAt()
+        }
+        val (start, end) = chapterRenderedRange()
+        if (end <= start) return -1f
+        return ((off - start).toFloat() / (end - start)).coerceIn(0f, 1f)
+    }
+
+    private fun chapterRenderedRange(): Pair<Int, Int> {
+        val title = chapters.firstOrNull { it.pageIndex == currentPageIndex }?.title
+        val start = if (title != null) windowChapterOffsets.firstOrNull { it.first == title }?.second else null
+        if (start != null) {
+            val end = windowChapterOffsets.asSequence().map { it.second }.filter { it > start }.minOrNull()
+                ?: renderedContent.length
+            return start to end
+        }
+        return 0 to renderedContent.length
+    }
+
+    private fun offsetFromSubFraction(frac: Float): Int {
+        if (renderedContent.isEmpty()) return 0
+        val (start, end) = chapterRenderedRange()
+        if (end <= start) return start.coerceIn(0, renderedContent.length)
+        return (start + ((end - start) * frac.coerceIn(0f, 1f)).toInt())
+            .coerceIn(0, renderedContent.length)
+    }
+
+    private fun registerTtsReceiver() {
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                stopTtsIfActive()
+            }
+        }
+        ttsReceiver = r
+        try {
+            val f = IntentFilter(TtsService.ACTION_STOP)
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(r, f, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(r, f)
+            }
+        } catch (_: Exception) {
+        }
     }
 
     /** 关闭/切后台时兜底保存阅读设置，下次打开自动恢复。 */
@@ -2757,16 +3819,45 @@ class ReaderActivity : AppCompatActivity() {
         destroyed = true
         autoRead = false
         autoReadHandler.removeCallbacksAndMessages(null)
+        ttsHandler.removeCallbacksAndMessages(null)
+        try {
+            if (ttsSpeaking || ttsPendingText != null) {
+                try { tts?.stop() } catch (_: Exception) {}
+                releaseTtsWakeLock()
+                TtsService.stop(this)
+            }
+        } catch (_: Exception) {
+        }
+        ttsReceiver?.let {
+            try { unregisterReceiver(it) } catch (_: Exception) {}
+        }
+        ttsReceiver = null
         loadThread?.interrupt()
-        try { tts?.stop() } catch (_: Exception) {}
         try { tts?.shutdown() } catch (_: Exception) {}
         tts = null
         ttsReady = false
         try {
-            readerSource?.file?.delete()
+            val src = readerSource
+            if (src != null && src.ownsFile) src.file.delete()
         } catch (_: Throwable) {
         }
         super.onDestroy()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (volumeKeys && !bottomBarVisible &&
+            (keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || keyCode == KeyEvent.KEYCODE_VOLUME_UP)
+        ) {
+            val forward = keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+            if (isPageMode()) {
+                if (forward) nextPage() else prevPage()
+            } else {
+                val step = (scrollView.height - dp(32)).coerceAtLeast(dp(120))
+                scrollView.scrollBy(0, if (forward) step else -step)
+            }
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
     }
 
     @Deprecated("Deprecated in Java")
@@ -2804,8 +3895,16 @@ private fun mixArgb(a: Int, b: Int, f: Float): Int {
 
 private fun withAlpha(color: Int, alpha: Int): Int = (alpha.coerceIn(0, 255) shl 24) or (color and 0xFFFFFF)
 
-private fun drawPatternFill(canvas: Canvas, b: Rect, base: Int, pattern: Int, ink: Int) {
-    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+private fun drawPatternFill(
+    canvas: Canvas, b: Rect, base: Int, pattern: Int, ink: Int,
+    masterAlpha: Float = 1f, colorFilter: android.graphics.ColorFilter? = null
+) {
+    fun Paint.filt(): Paint {
+        if (masterAlpha < 1f) alpha = (alpha * masterAlpha).toInt().coerceIn(0, 255)
+        colorFilter?.let { this.colorFilter = it }
+        return this
+    }
+    val p = Paint(Paint.ANTI_ALIAS_FLAG).filt()
     p.color = base
     canvas.drawRect(b, p)
     if (pattern == 0) return
@@ -2822,11 +3921,11 @@ private fun drawPatternFill(canvas: Canvas, b: Rect, base: Int, pattern: Int, in
                 style = Paint.Style.STROKE
                 strokeCap = Paint.Cap.ROUND
                 strokeWidth = (w * 0.010f).coerceAtLeast(1.2f)
-            }
+            }.filt()
             val leaf = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = withAlpha(green, if (dark) 52 else 70)
                 style = Paint.Style.FILL
-            }
+            }.filt()
             val stalkXs = floatArrayOf(0.84f, 0.91f, 0.97f)
             for ((i, fx) in stalkXs.withIndex()) {
                 val x0 = b.left + w * fx
@@ -2860,7 +3959,7 @@ private fun drawPatternFill(canvas: Canvas, b: Rect, base: Int, pattern: Int, in
                 floatArrayOf(0.08f, 0.52f, 0.28f)
             )
             val alpha = if (dark) 20 else 130
-            val mistPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val mistPaint = Paint(Paint.ANTI_ALIAS_FLAG).filt()
             for (bl in blobs) {
                 val cx = b.left + w * bl[0]
                 val cy = b.top + h * bl[1]
@@ -2876,7 +3975,7 @@ private fun drawPatternFill(canvas: Canvas, b: Rect, base: Int, pattern: Int, in
             val hill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = withAlpha(mixArgb(base, green, 0.25f), if (dark) 60 else 40)
                 style = Paint.Style.FILL
-            }
+            }.filt()
             val path = android.graphics.Path()
             path.moveTo(b.left.toFloat(), b.bottom.toFloat())
             path.cubicTo(
@@ -2898,11 +3997,11 @@ private fun drawPatternFill(canvas: Canvas, b: Rect, base: Int, pattern: Int, in
             val leaf = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = withAlpha(green, if (dark) 46 else 62)
                 style = Paint.Style.FILL
-            }
+            }.filt()
             val leaf2 = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = withAlpha(green, if (dark) 32 else 42)
                 style = Paint.Style.FILL
-            }
+            }.filt()
             val clusters = arrayOf(
                 floatArrayOf(0.90f, 0.06f, -28f, 0.13f),
                 floatArrayOf(0.08f, 0.94f, 24f, 0.12f)
@@ -2933,6 +4032,8 @@ private class PatternDrawable(
     private val strokeColor: Int = 0
 ) : Drawable() {
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var curAlpha = 255
+    private var curFilter: android.graphics.ColorFilter? = null
 
     override fun draw(canvas: Canvas) {
         val b = bounds
@@ -2946,7 +4047,7 @@ private class PatternDrawable(
             )
             canvas.clipPath(path)
         }
-        drawPatternFill(canvas, b, baseColor, pattern, inkColor)
+        drawPatternFill(canvas, b, baseColor, pattern, inkColor, curAlpha / 255f, curFilter)
         canvas.restoreToCount(save)
         if (strokeWidth > 0f) {
             borderPaint.style = Paint.Style.STROKE
@@ -2962,15 +4063,79 @@ private class PatternDrawable(
     }
 
     override fun setAlpha(alpha: Int) {
-        borderPaint.alpha = alpha
+        curAlpha = alpha.coerceIn(0, 255)
+        borderPaint.alpha = curAlpha
         invalidateSelf()
     }
 
     override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {
+        curFilter = colorFilter
         borderPaint.colorFilter = colorFilter
         invalidateSelf()
     }
 
     @Deprecated("Deprecated in Java")
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+/** 仿真翻页卷页动画覆盖层：把被翻动页面的位图按弯曲边界裁剪 + 投影 + 纸边高光 */
+private class PageCurlOverlay(
+    context: Context,
+    private val pageBmp: Bitmap,
+    private val forward: Boolean
+) : View(context) {
+    var progress: Float = 0f
+
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val t = progress.coerceIn(0f, 1f)
+        val baseEdge = if (forward) w * (1f - t) else w * t
+        val bulge = w * 0.12f * kotlin.math.sin(Math.PI * t.toDouble()).toFloat()
+        val path = Path()
+        path.moveTo(0f, 0f)
+        path.lineTo(baseEdge, 0f)
+        path.quadTo(baseEdge + bulge, h / 2f, baseEdge, h)
+        path.lineTo(0f, h)
+        path.close()
+        val save = canvas.save()
+        canvas.clipPath(path)
+        canvas.drawBitmap(pageBmp, 0f, 0f, null)
+        if (bulge > 1f) {
+            shadowPaint.shader = LinearGradient(
+                baseEdge + bulge * 0.15f, 0f, baseEdge + bulge, 0f,
+                0x00000000, 0x44000000, Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, w, h, shadowPaint)
+            shadowPaint.shader = null
+        }
+        canvas.restoreToCount(save)
+        // 卷边投到新页上的阴影
+        val shadowStart = baseEdge + bulge
+        if (shadowStart < w) {
+            val end = (shadowStart + w * 0.18f).coerceAtMost(w)
+            shadowPaint.shader = LinearGradient(
+                shadowStart, 0f, end, 0f,
+                0x4D000000, 0x00000000, Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(shadowStart, 0f, end, h, shadowPaint)
+            shadowPaint.shader = null
+        }
+        // 卷起的纸边高光
+        val edgePath = Path()
+        edgePath.moveTo(baseEdge, 0f)
+        edgePath.quadTo(baseEdge + bulge, h / 2f, baseEdge, h)
+        edgePaint.color = 0x40FFFFFF
+        edgePaint.strokeWidth = (w * 0.012f).coerceAtLeast(2f)
+        canvas.drawPath(edgePath, edgePaint)
+    }
 }

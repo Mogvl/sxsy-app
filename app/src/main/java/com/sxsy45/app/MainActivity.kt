@@ -269,6 +269,30 @@ class MainActivity : AppCompatActivity() {
             // 直接走「发布页 → 最新地址 → 论坛」，进站后自动把论坛域名写回设置。
             loadHome()
         }
+        if (savedInstanceState == null) maybeAutoCheckUpdate()
+    }
+
+    /** 启动时静默检查更新：每 24 小时最多查一次，同一版本只提醒一次，可在设置里关闭 */
+    private fun maybeAutoCheckUpdate() {
+        if (!Prefs.isAutoCheckUpdate(this)) return
+        val now = System.currentTimeMillis()
+        if (now - Prefs.getLastUpdateCheck(this) < 24L * 60 * 60 * 1000) return
+        Thread {
+            val info = UpdateChecker.fetchLatest(this) ?: return@Thread
+            Prefs.setLastUpdateCheck(this, System.currentTimeMillis())
+            val cur = UpdateChecker.currentVersion(this)
+            if (!UpdateChecker.isNewer(info.tag, cur)) return@Thread
+            if (Prefs.getLastUpdateNotified(this) == info.tag) return@Thread
+            Prefs.setLastUpdateNotified(this, info.tag)
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                Toast.makeText(
+                    this,
+                    "发现新版本 ${info.tag}（当前 v$cur），可在 设置 → 检查更新 查看",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }.start()
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -3117,6 +3141,13 @@ class MainActivity : AppCompatActivity() {
             }
             R.id.action_downloads -> {
                 startActivity(Intent(this, DownloadsActivity::class.java))
+                true
+            }
+            R.id.action_shelf -> {
+                startActivity(
+                    Intent(this, DownloadsActivity::class.java)
+                        .putExtra(DownloadsActivity.EXTRA_SHELF_ONLY, true)
+                )
                 true
             }
             R.id.action_history -> {

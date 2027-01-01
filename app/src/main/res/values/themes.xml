@@ -104,6 +104,22 @@
         <item name="android:includeFontPadding">false</item>
     </style>
 
+    <!-- 阅读器弹窗主题：浅色 / 夜间 -->
+    <style name="ReaderDialogLight" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/reader_dialog_light_bg</item>
+    </style>
+    <style name="ReaderDialogDark" parent="ThemeOverlay.MaterialComponents.Dialog.Alert">
+        <item name="colorSurface">#1E1E22</item>
+        <item name="colorOnSurface">#E6E6E8</item>
+        <item name="colorOnSurfaceVariant">#B4B4B8</item>
+        <item name="colorPrimary">#B39DDB</item>
+        <item name="colorAccent">#B39DDB</item>
+        <item name="android:textColorPrimary">#E6E6E8</item>
+        <item name="android:textColorSecondary">#B4B4B8</item>
+        <item name="android:textColorHint">#8A8A8E</item>
+        <item name="android:windowBackground">@drawable/reader_dialog_dark_bg</item>
+    </style>
+
     <!-- 说明文字 -->
     <style name="SxsyHint">
         <item name="android:textColor">@color/text_muted</item>

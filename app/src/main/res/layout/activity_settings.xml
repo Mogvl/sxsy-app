@@ -206,6 +206,14 @@
                     android:textColor="@color/text"
                     android:textSize="14sp" />
 
+                <CheckBox
+                    android:id="@+id/cbAutoUpdate"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="启动时静默检查更新（发现新版本提醒一次）"
+                    android:textColor="@color/text"
+                    android:textSize="14sp" />
+
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"

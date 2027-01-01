@@ -57,6 +57,36 @@ object Prefs {
     private const val KEY_READER_BG_PATTERN = "reader_bg_pattern"
     /** 书架（本地 TXT 书名集合） */
     private const val KEY_READER_SHELF = "reader_shelf"
+    /** 阅读页亮度（0.02..1.0，默认 0.8） */
+    private const val KEY_READER_BRIGHTNESS = "reader_brightness"
+    /** 阅读时保持屏幕常亮 */
+    private const val KEY_READER_KEEP_SCREEN = "reader_keep_screen"
+    /** 阅读时隐藏状态栏（沉浸全屏） */
+    private const val KEY_READER_FULLSCREEN = "reader_fullscreen"
+    /** 自动阅读速度：0 慢 / 1 中 / 2 快 */
+    private const val KEY_READER_AUTO_SPEED = "reader_auto_speed"
+    /** 音量键翻页 */
+    private const val KEY_READER_VOLUME_KEYS = "reader_volume_keys"
+    /** 左右点击翻页区域：default / reverse / off */
+    private const val KEY_READER_TAP_MODE = "reader_tap_mode"
+    /** 阅读器搜索历史（JSON 数组） */
+    private const val KEY_READER_SEARCH_HISTORY = "reader_search_history"
+    /** 自定义阅读背景色（#RRGGBB，空 = 无） */
+    private const val KEY_READER_CUSTOM_BG = "reader_custom_bg"
+    /** 自定义背景图片 URI（空 = 无） */
+    private const val KEY_READER_BG_IMAGE = "reader_bg_image"
+    /** 自定义字体文件路径 / 名称 */
+    private const val KEY_READER_FONT_FILE = "reader_font_file"
+    private const val KEY_READER_FONT_NAME = "reader_font_name"
+    /** 阅读进度：章内位置比例（0..1，默认 -1 无记录）与总章节数 */
+    private const val KEY_READER_SUB_PREFIX = "reader_sub_"
+    private const val KEY_READER_TOTAL_PREFIX = "reader_total_"
+    /** 朗读语速（0.5..2.0，默认 1.0） */
+    private const val KEY_READER_TTS_RATE = "reader_tts_rate"
+    /** 启动时静默检查更新 / 上次检查时间 / 上次提醒的版本 */
+    private const val KEY_AUTO_CHECK_UPDATE = "auto_check_update"
+    private const val KEY_LAST_UPDATE_CHECK = "last_update_check"
+    private const val KEY_LAST_UPDATE_NOTIFIED = "last_update_notified"
     /** 自动购买时单次售价上限（超过此价格的附件不买，留给用户手动确认） */
     private const val KEY_AUTO_PAY_MAX = "auto_pay_max_price"
     /** 可信论坛域名（发布页跳转命中过的真实论坛域名，论坛换域名后仍需认得） */
@@ -219,6 +249,80 @@ object Prefs {
         sp(ctx).getInt(KEY_READER_BG_PATTERN, 0).coerceIn(0, 3)
     fun setReaderBgPattern(ctx: Context, v: Int) =
         sp(ctx).edit().putInt(KEY_READER_BG_PATTERN, v.coerceIn(0, 3)).apply()
+
+    // —— 阅读器扩展设置 ——
+    fun getReaderBrightness(ctx: Context): Float =
+        readNumber(ctx, KEY_READER_BRIGHTNESS, 0.8f).coerceIn(0.02f, 1f)
+    fun setReaderBrightness(ctx: Context, v: Float) =
+        sp(ctx).edit().putFloat(KEY_READER_BRIGHTNESS, v.coerceIn(0.02f, 1f)).apply()
+
+    fun isReaderKeepScreenOn(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_READER_KEEP_SCREEN, true)
+    fun setReaderKeepScreenOn(ctx: Context, b: Boolean) = sp(ctx).edit().putBoolean(KEY_READER_KEEP_SCREEN, b).apply()
+
+    fun isReaderFullscreen(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_READER_FULLSCREEN, false)
+    fun setReaderFullscreen(ctx: Context, b: Boolean) = sp(ctx).edit().putBoolean(KEY_READER_FULLSCREEN, b).apply()
+
+    fun getReaderAutoSpeed(ctx: Context): Int = sp(ctx).getInt(KEY_READER_AUTO_SPEED, 1).coerceIn(0, 2)
+    fun setReaderAutoSpeed(ctx: Context, v: Int) = sp(ctx).edit().putInt(KEY_READER_AUTO_SPEED, v.coerceIn(0, 2)).apply()
+
+    fun isReaderVolumeKeys(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_READER_VOLUME_KEYS, true)
+    fun setReaderVolumeKeys(ctx: Context, b: Boolean) = sp(ctx).edit().putBoolean(KEY_READER_VOLUME_KEYS, b).apply()
+
+    fun getReaderTapMode(ctx: Context): String = sp(ctx).getString(KEY_READER_TAP_MODE, "default") ?: "default"
+    fun setReaderTapMode(ctx: Context, v: String) = sp(ctx).edit().putString(KEY_READER_TAP_MODE, v).apply()
+
+    fun getReaderSearchHistory(ctx: Context): List<String> = try {
+        val raw = sp(ctx).getString(KEY_READER_SEARCH_HISTORY, "[]") ?: "[]"
+        val arr = org.json.JSONArray(raw)
+        (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+    } catch (e: Exception) { emptyList() }
+
+    fun addReaderSearchHistory(ctx: Context, q: String) {
+        val t = q.trim()
+        if (t.isEmpty()) return
+        val list = getReaderSearchHistory(ctx).toMutableList()
+        list.remove(t)
+        list.add(0, t)
+        while (list.size > 10) list.removeAt(list.size - 1)
+        sp(ctx).edit().putString(KEY_READER_SEARCH_HISTORY, org.json.JSONArray(list).toString()).apply()
+    }
+
+    fun clearReaderSearchHistory(ctx: Context) = sp(ctx).edit().remove(KEY_READER_SEARCH_HISTORY).apply()
+
+    fun getReaderCustomBg(ctx: Context): String = sp(ctx).getString(KEY_READER_CUSTOM_BG, "") ?: ""
+    fun setReaderCustomBg(ctx: Context, hex: String) = sp(ctx).edit().putString(KEY_READER_CUSTOM_BG, hex).apply()
+
+    fun getReaderBgImage(ctx: Context): String = sp(ctx).getString(KEY_READER_BG_IMAGE, "") ?: ""
+    fun setReaderBgImage(ctx: Context, uri: String) = sp(ctx).edit().putString(KEY_READER_BG_IMAGE, uri).apply()
+
+    fun getReaderFontFile(ctx: Context): String = sp(ctx).getString(KEY_READER_FONT_FILE, "") ?: ""
+    fun setReaderFontFile(ctx: Context, path: String) = sp(ctx).edit().putString(KEY_READER_FONT_FILE, path).apply()
+
+    fun getReaderFontName(ctx: Context): String = sp(ctx).getString(KEY_READER_FONT_NAME, "") ?: ""
+    fun setReaderFontName(ctx: Context, name: String) = sp(ctx).edit().putString(KEY_READER_FONT_NAME, name).apply()
+
+    fun getReaderSubPosition(ctx: Context, name: String): Float =
+        readNumber(ctx, KEY_READER_SUB_PREFIX + name, -1f)
+    fun setReaderSubPosition(ctx: Context, name: String, fraction: Float) =
+        sp(ctx).edit().putFloat(KEY_READER_SUB_PREFIX + name, fraction).apply()
+
+    fun getReaderTotalPages(ctx: Context, name: String): Int =
+        readNumber(ctx, KEY_READER_TOTAL_PREFIX + name, -1f).toInt()
+    fun setReaderTotalPages(ctx: Context, name: String, total: Int) =
+        sp(ctx).edit().putInt(KEY_READER_TOTAL_PREFIX + name, total).apply()
+
+    fun getReaderTtsRate(ctx: Context): Float =
+        readNumber(ctx, KEY_READER_TTS_RATE, 1.0f).coerceIn(0.5f, 2.0f)
+    fun setReaderTtsRate(ctx: Context, v: Float) =
+        sp(ctx).edit().putFloat(KEY_READER_TTS_RATE, v.coerceIn(0.5f, 2.0f)).apply()
+
+    // —— 启动时静默检查更新 ——
+    fun isAutoCheckUpdate(ctx: Context): Boolean = sp(ctx).getBoolean(KEY_AUTO_CHECK_UPDATE, true)
+    fun setAutoCheckUpdate(ctx: Context, b: Boolean) = sp(ctx).edit().putBoolean(KEY_AUTO_CHECK_UPDATE, b).apply()
+    fun getLastUpdateCheck(ctx: Context): Long = sp(ctx).getLong(KEY_LAST_UPDATE_CHECK, 0L)
+    fun setLastUpdateCheck(ctx: Context, t: Long) = sp(ctx).edit().putLong(KEY_LAST_UPDATE_CHECK, t).apply()
+    fun getLastUpdateNotified(ctx: Context): String = sp(ctx).getString(KEY_LAST_UPDATE_NOTIFIED, "") ?: ""
+    fun setLastUpdateNotified(ctx: Context, tag: String) = sp(ctx).edit().putString(KEY_LAST_UPDATE_NOTIFIED, tag).apply()
 
     /** 本地书架 */
     fun isOnShelf(ctx: Context, name: String): Boolean =

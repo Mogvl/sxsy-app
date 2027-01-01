@@ -25,6 +25,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var cbDesktop: CheckBox
     private lateinit var cbNoImage: CheckBox
     private lateinit var cbDark: CheckBox
+    private lateinit var cbAutoUpdate: CheckBox
     private lateinit var tvLock: TextView
     private lateinit var tvProxy: TextView
 
@@ -55,6 +56,7 @@ class SettingsActivity : AppCompatActivity() {
         cbDesktop = findViewById(R.id.cbDesktop)
         cbNoImage = findViewById(R.id.cbNoImage)
         cbDark = findViewById(R.id.cbDark)
+        cbAutoUpdate = findViewById(R.id.cbAutoUpdate)
         tvLock = findViewById(R.id.tvLock)
         tvProxy = findViewById(R.id.tvProxy)
 
@@ -64,6 +66,7 @@ class SettingsActivity : AppCompatActivity() {
         cbDesktop.isChecked = Prefs.isDesktopMode(this)
         cbNoImage.isChecked = Prefs.isNoImage(this)
         cbDark.isChecked = Prefs.isDarkWeb(this)
+        cbAutoUpdate.isChecked = Prefs.isAutoCheckUpdate(this)
         etDownloadDir.setText(Prefs.getDownloadDir(this))
         etCustomJs.setText(Prefs.getCustomJs(this))
         Prefs.setAdBlock(this, true)
@@ -257,6 +260,7 @@ class SettingsActivity : AppCompatActivity() {
         Prefs.setDesktopMode(this, cbDesktop.isChecked)
         Prefs.setNoImage(this, cbNoImage.isChecked)
         Prefs.setDarkWeb(this, cbDark.isChecked)
+        Prefs.setAutoCheckUpdate(this, cbAutoUpdate.isChecked)
         Prefs.setDownloadDir(this, etDownloadDir.text.toString().trim().ifBlank { "尚香书院" })
         Prefs.setCustomJs(this, etCustomJs.text.toString())
         Prefs.setAdBlock(this, true)

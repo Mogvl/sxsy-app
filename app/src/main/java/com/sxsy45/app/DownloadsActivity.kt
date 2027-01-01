@@ -41,6 +41,10 @@ import java.util.Locale
  */
 class DownloadsActivity : AppCompatActivity() {
 
+    companion object {
+        const val EXTRA_SHELF_ONLY = "shelf_only"
+    }
+
     private data class Item(
         val name: String,
         val size: Long,
@@ -63,13 +67,15 @@ class DownloadsActivity : AppCompatActivity() {
     private lateinit var mergeTxt: Button
     private lateinit var restoreRecords: Button
     private var selectionMode = false
+    private var shelfOnly = false
     private val selected = mutableSetOf<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_downloads)
 
-        supportActionBar?.title = "下载文件"
+        shelfOnly = intent?.getBooleanExtra(EXTRA_SHELF_ONLY, false) ?: false
+        supportActionBar?.title = if (shelfOnly) "我的书架" else "下载文件"
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
 
         searchInput = findViewById(R.id.searchInput)
@@ -138,11 +144,22 @@ class DownloadsActivity : AppCompatActivity() {
     /** 按当前搜索关键字过滤文件列表 */
     private fun applyFilter() {
         filteredItems.clear()
+        val base = if (shelfOnly) items.filter { Prefs.isOnShelf(this, it.name) } else items
         if (query.isBlank()) {
-            filteredItems.addAll(items)
+            filteredItems.addAll(base)
         } else {
-            filteredItems.addAll(items.filter { it.name.contains(query, ignoreCase = true) })
+            filteredItems.addAll(base.filter { it.name.contains(query, ignoreCase = true) })
         }
+    }
+
+    /** 书架进度文案：已读百分比（记录过阅读进度才显示） */
+    private fun progressText(item: Item): String {
+        if (extOf(item.name) != "txt") return ""
+        val pos = Prefs.getReaderPosition(this, item.name)
+        val total = Prefs.getReaderTotalPages(this, item.name)
+        if (pos < 0 || total <= 0) return ""
+        val percent = ((pos + 1) * 100 / total).coerceIn(0, 100)
+        return if (percent >= 100) "  · 已读完" else "  · 已读 $percent%"
     }
 
     private fun loadFiles() {
@@ -204,7 +221,9 @@ class DownloadsActivity : AppCompatActivity() {
 
         // 空列表提示：区分「真的没有文件」和「记录被移除过」
         if (filteredItems.isEmpty()) {
-            emptyView.text = if (query.isBlank() && removed > 0) {
+            emptyView.text = if (shelfOnly && query.isBlank()) {
+                "书架还是空的\n在阅读器顶栏点「加入书架」把 TXT 加进来"
+            } else if (query.isBlank() && removed > 0) {
                 "列表已清空（本地文件仍在，未被删除）\n点上方「恢复已移除记录」可还原列表"
             } else if (query.isBlank()) {
                 "暂无下载文件"
@@ -237,7 +256,8 @@ class DownloadsActivity : AppCompatActivity() {
                     }
                 }
                 row.findViewById<TextView>(R.id.itemName).text = item.name
-                row.findViewById<TextView>(R.id.itemInfo).text = formatSize(item.size) + "  " + formatTime(item.time)
+                row.findViewById<TextView>(R.id.itemInfo).text =
+                    formatSize(item.size) + "  " + formatTime(item.time) + progressText(item)
                 return row
             }
         }

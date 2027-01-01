@@ -9,6 +9,10 @@
         android:maxSdkVersion="28" />
     <!-- Android 13+ 下载进度通知 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 听书后台播放：前台服务通知 + 唤醒锁 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <!-- Android 11+ 需要声明才能发现系统 TTS 引擎（阅读器朗读） -->
     <queries>
@@ -77,6 +81,12 @@
             android:theme="@style/Theme.SXSYReader.ActionBar"
             android:label="阅读器"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode" />
+
+        <!-- 听书（TTS）后台播放前台服务：显示通知栏控制 -->
+        <service
+            android:name=".TtsService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- Android 9 及以下通过 FileProvider 打开已下载文件 -->
         <provider
